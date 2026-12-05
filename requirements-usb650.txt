@@ -1,0 +1,5 @@
+-r requirements.txt
+seabreeze==2.11.0
+pyusb==1.3.1
+libusb-package==1.0.30.1
+importlib-resources==7.1.0
