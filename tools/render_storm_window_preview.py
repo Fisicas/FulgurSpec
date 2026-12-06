@@ -1,4 +1,4 @@
-"""Render the Storm Window social preview from the measured December 4 composite."""
+"""Render the public Storm Window preview from the measured spectrum."""
 
 import argparse
 from pathlib import Path
@@ -15,8 +15,8 @@ from matplotlib.ticker import MaxNLocator
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "examples/maya_storm_composite_1s_v01.npz"
-MARK = ROOT / "docs/images/storm-window-v02/a-spectral-horizon.png"
-OUTPUT = ROOT / "docs/images/fulgurspec-storm-window-social-v02.png"
+MARK = ROOT / "docs/images/storm-window-v03/a-spectral-horizon-176.png"
+OUTPUT = ROOT / "docs/images/fulgurspec-storm-window-social-v03.png"
 WINDOW_NM = (710, 895)
 COMPLEXES = (
     (746.8, "N I"),
@@ -32,7 +32,6 @@ def render(source, mark, output):
         wavelength = record["wavelength_nm"]
         valid = record["valid_mask"]
         excess = np.where(valid, record["mean_excess"], np.nan)
-        event_count = len(record["event_ids"])
     if not np.all(np.diff(wavelength) > 0):
         raise ValueError("The preview expects increasing native air wavelengths.")
     show = (wavelength >= WINDOW_NM[0]) & (wavelength <= WINDOW_NM[1])
@@ -54,64 +53,43 @@ def render(source, mark, output):
                 zorder=-1,
             )
         )
-        icon = fig.add_axes([0.04, 0.698, 0.14, 0.269])
-        icon.imshow(plt.imread(mark), interpolation="lanczos")
-        icon.set_axis_off()
+        # Place the badge in output pixels so its embedded curve receives
+        # no second image resampling pass.
+        badge = plt.imread(mark)
+        if badge.shape[:2] != (176, 176):
+            raise ValueError("The banner requires the native 176 px badge.")
+        fig.figimage(badge, xo=306, yo=444, origin="upper", zorder=1)
 
         title = fig.text(
-            0.195, 0.899, "Fulgur", color=dark, size=46, weight="bold", va="top"
+            0.398, 0.915, "Fulgur", color=dark, size=46, weight="bold", va="top"
         )
         fig.canvas.draw()
         title_end = title.get_window_extent().x1 / fig.bbox.width
         fig.text(
-            title_end, 0.899, "Spec", color=green, size=46, weight="bold", va="top"
+            title_end, 0.915, "Spec", color=green, size=46, weight="bold", va="top"
         )
         fig.text(
-            0.198, 0.730, "Atmospheric lightning spectroscopy", color=dark, size=19
-        )
-        fig.text(
-            0.957,
-            0.864,
-            "4 December 2026",
-            color=dark,
-            ha="right",
-            size=16,
-            weight="bold",
-        )
-        fig.text(
-            0.957, 0.812, "Ocean Optics Maya2000Pro", color=green, ha="right", size=12
+            0.401, 0.760, "Atmospheric lightning spectroscopy", color=dark, size=19
         )
 
         fig.text(
             0.046,
-            0.576,
+            0.565,
             "Near-infrared storm spectrum",
             color=white,
             size=22,
             weight="bold",
         )
         fig.text(
-            0.047, 0.524, "Mean excess counts per 50 ms scan", color=muted, size=13
-        )
-        fig.text(
             0.957,
-            0.580,
-            f"{event_count} candidate windows",
-            color=cyan,
-            size=17,
-            weight="bold",
-            ha="right",
-        )
-        fig.text(
-            0.957,
-            0.525,
-            "1 s averages · equal event weights",
+            0.571,
+            "Mean excess signal (counts/scan)",
             color=muted,
             ha="right",
             size=13,
         )
 
-        ax = fig.add_axes([0.084, 0.137, 0.871, 0.337], facecolor=dark)
+        ax = fig.add_axes([0.084, 0.137, 0.871, 0.382], facecolor=dark)
         ax.set_xlim(*WINDOW_NM)
         ax.set_ylim(min(low, 0) - 0.04 * high, high * 1.31)
         ax.set_xticks(np.arange(720, 891, 20))
@@ -124,9 +102,11 @@ def render(source, mark, output):
             wavelength[show],
             excess[show],
             color=cyan,
-            lw=1.7,
+            lw=1.05,
             zorder=3,
-            solid_joinstyle="round",
+            solid_joinstyle="bevel",
+            solid_capstyle="butt",
+            snap=False,
         )
         for center, species in COMPLEXES:
             near = (np.abs(wavelength - center) < 1.5) & valid
@@ -145,7 +125,13 @@ def render(source, mark, output):
         fig.text(0.525, 0.039, "Air wavelength (nm)", ha="center", color=muted, size=13)
         fig.add_artist(Line2D([0.046, 0.957], [0.667, 0.667], color=cyan, lw=1.3))
         with output.open("xb") as stream:
-            fig.savefig(stream, format="png", dpi=100, facecolor=dark)
+            fig.savefig(
+                stream,
+                format="png",
+                dpi=100,
+                facecolor=dark,
+                metadata={"Software": None},
+            )
         plt.close(fig)
     print(output)
 

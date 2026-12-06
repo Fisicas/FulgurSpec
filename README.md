@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/fulgurspec-storm-window-social-v02.png" width="820" alt="FulgurSpec Storm Window badge and the measured mean near-infrared spectrum of 56 December 4 Maya event windows"></p>
+<p align="center"><img src="docs/images/fulgurspec-storm-window-social-v03.png" width="820" alt="FulgurSpec Storm Window badge and a measured near-infrared lightning spectrum drawn as a thin line"></p>
 
 # LightningKeeper
 
@@ -37,7 +37,7 @@ Use **Appearance** at the top of the console to follow the Windows app color set
 
 ## Data, tests and status
 
-The two bundled nine-second replay records contain single-scan spectra and read-return times from the same flash. The FulgurSpec social preview shows the equal-weight mean of 56 Maya candidate windows from the completed December 4 record. Each contributes one background-subtracted spectrum averaged over 20 scans of 50 ms each. The three Storm Window icon studies use that same measured curve. [Storm spectrum and provenance](examples/storm-composite-v01.md) · [Compare the icon studies](docs/storm-window.md) · [Single-flash replay data](examples/README.md)
+The two bundled nine-second replay records contain single-scan spectra and read-return times from the same flash. The FulgurSpec social preview shows the equal-weight mean of 56 Maya candidate windows from the completed December 4 record. Each contributes one background-subtracted spectrum averaged over 20 scans of 50 ms each. The Spectral horizon badge uses the same measured curve. [Storm spectrum and provenance](examples/storm-composite-v01.md) · [Badge artwork](docs/storm-window.md) · [Single-flash replay data](examples/README.md)
 
 The repository includes source and station launchers, tests, analysis utilities and a Windows icon. OceanDirect requires a separate vendor installation. [Field and replay validation](docs/validation.md) · [Inherited software notice](docs/LICENSE-LightKeeper.txt) · [Software license](LICENSE)
 

@@ -62,7 +62,7 @@ def emission_bins(wave, amplitude, columns):
     return edges, np.arcsinh(8 * np.maximum(values, 0)) / np.arcsinh(8)
 
 
-def draw_icon(variant, size, wave, amplitude, plate):
+def draw_icon(variant, size, wave, amplitude, plate, *, svg_output=None):
     dpi = 100
     fig = Figure(figsize=(size / dpi, size / dpi), dpi=dpi)
     FigureCanvasAgg(fig)
@@ -135,9 +135,18 @@ def draw_icon(variant, size, wave, amplitude, plate):
     u = (wave - 650) / 250
     if variant == 0:
         x, y = 0.143 + 0.714 * u, 0.794 - 0.168 * amplitude
-        fill = ax.fill_between(x, 0.794, y, color="#176976", zorder=2, lw=0)
-        fill.set_clip_path(disk)
-        (line,) = ax.plot(x, y, color=ICE, lw=width(0.009, 1.05), **LINE_STYLE)
+        (line,) = ax.plot(
+            x,
+            y,
+            color=ICE,
+            lw=width(0.0026, 0.78),
+            zorder=3,
+            solid_joinstyle="bevel",
+            solid_capstyle="butt",
+            snap=False,
+        )
+        line.set_gid("measured-spectrum")
+        line.get_path().should_simplify = False
         line.set_clip_path(disk)
     elif variant == 1:
         # Keep the detector axis linear. A peak-preserving column is useful when
@@ -188,7 +197,23 @@ def draw_icon(variant, size, wave, amplitude, plate):
     )
     # Encode the plotted canvas as PNG. The storm illustration is an input layer.
     output = io.BytesIO()
-    fig.savefig(output, format="png", transparent=True, dpi=dpi)
+    with matplotlib.rc_context(
+        {"path.simplify": False, "svg.hashsalt": "fulgurspec-horizon"}
+    ):
+        fig.savefig(output, format="png", transparent=True, dpi=dpi)
+        if svg_output is not None:
+            svg = io.BytesIO()
+            fig.savefig(
+                svg,
+                format="svg",
+                transparent=True,
+                dpi=dpi,
+                metadata={"Date": None, "Creator": None},
+            )
+            with svg_output.open("xb") as out:
+                out.writelines(
+                    line.rstrip() + b"\n" for line in svg.getvalue().splitlines()
+                )
     output.seek(0)
     with Image.open(output) as img:
         return img.convert("RGBA")
@@ -294,19 +319,35 @@ def main():
     )
     parser.add_argument("--source", type=Path, default=COMPOSITE)
     parser.add_argument("--plate", type=Path, default=ASSETS / "storm-illustration.png")
+    parser.add_argument(
+        "--horizon-only",
+        action="store_true",
+        help="Export the selected line-only badge, its banner size and editable SVG.",
+    )
     args = parser.parse_args()
     folder = args.output_directory
     folder.mkdir(parents=True, exist_ok=True)
-    names = [folder / (stem + ext) for stem in NAMES for ext in (".png", ".ico")]
+    stems = NAMES[:1] if args.horizon_only else NAMES
+    names = [folder / (stem + ext) for stem in stems for ext in (".png", ".ico")]
     board = folder / "storm-window-directions-v02.png"
     vector = folder / "storm-mean-trace.svg"
-    if any(p.exists() for p in [*names, board, vector]):
+    badge_svg = folder / "a-spectral-horizon.svg"
+    banner_badge = folder / "a-spectral-horizon-176.png"
+    extras = [badge_svg, banner_badge] if args.horizon_only else [board, vector]
+    if any(p.exists() for p in [*names, *extras]):
         parser.error("Choose a directory without previous rendered outputs.")
     wave, amplitude, count = load_trace(args.source)
     plate = plt.imread(args.plate)
     variants = []
-    for idx, stem in enumerate(NAMES):
-        large = draw_icon(idx, 512, wave, amplitude, plate)
+    for idx, stem in enumerate(stems):
+        large = draw_icon(
+            idx,
+            1024 if args.horizon_only else 512,
+            wave,
+            amplitude,
+            plate,
+            svg_output=badge_svg if args.horizon_only else None,
+        )
         small = {px: draw_icon(idx, px, wave, amplitude, plate) for px in SIZES}
         large.save(folder / (stem + ".png"))
         large.save(
@@ -315,8 +356,11 @@ def main():
             append_images=list(small.values()),
         )
         variants.append((large, small))
-    make_board(board, variants, count)
-    save_vector_trace(vector, wave, amplitude, count)
+    if args.horizon_only:
+        draw_icon(0, 176, wave, amplitude, plate).save(banner_badge)
+    else:
+        make_board(board, variants, count)
+        save_vector_trace(vector, wave, amplitude, count)
 
 
 if __name__ == "__main__":
