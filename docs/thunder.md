@@ -29,7 +29,7 @@ sample,uncertainty_ms,label
 The example below uses two run directories, additive station clock corrections of zero, illustrative optical time bounds of 100 and 150 ms, a 12–18 °C still-air interval and a 0–60 s delay search. Replace each assumption with the one appropriate to the observations. Each optical bound includes uncertainty from instrument readout and residual station clock offset. Use the device's clock samples, clock status and transport diagnostics to set it. One station argument is sufficient to run a single-instrument comparison.
 
 ```powershell
-python -m lightningkeeper.thunder --wav storm.wav --anchors anchors.csv --picks picks.csv --station Maya .\maya_run 0 100 --station USB650 .\usb_run 0 150 --temperature-c 12 18 --delay 0 60 --drift-ppm 100 --output thunder_matches.csv
+python -m fulgurspec.thunder --wav storm.wav --anchors anchors.csv --picks picks.csv --station Maya .\maya_run 0 100 --station USB650 .\usb_run 0 150 --temperature-c 12 18 --delay 0 60 --drift-ppm 100 --output thunder_matches.csv
 ```
 
 With a single anchor the tool uses the WAV header sampling rate. Between successive anchors it fits time linearly to those two samples. Outside the anchors it extrapolates the nearest segment. It adds a conservative linear combination of anchor error bounds, a residual rate-error allowance growing with time from the closest anchor, the manual onset error and half a sample of quantization. The default residual rate allowance is 100 ppm, a user-adjustable assumption. A recorder-specific bound is preferable, particularly for extrapolation. Discontinuities and unknown playback latency can exceed these modeled bounds.

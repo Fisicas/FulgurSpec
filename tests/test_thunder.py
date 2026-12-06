@@ -6,9 +6,9 @@ import wave
 
 import numpy as np
 
-from lightningkeeper.detector import Frame, Settings
-from lightningkeeper.storage import Recorder
-from lightningkeeper.thunder import Anchor, associate, sample_time
+from fulgurspec.detector import Frame, Settings
+from fulgurspec.storage import Recorder
+from fulgurspec.thunder import Anchor, associate, sample_time
 
 
 class ThunderTests(unittest.TestCase):

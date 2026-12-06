@@ -10,8 +10,8 @@ import tempfile
 import h5py
 import numpy as np
 
-from lightningkeeper.detector import Frame
-from lightningkeeper.storage import Recorder
+from fulgurspec.detector import Frame
+from fulgurspec.storage import Recorder
 
 
 def read_csv(path):

@@ -183,5 +183,13 @@ def make(directory):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / "docs/images")
-    make(parser.parse_args().output)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="New directory for the historical design study",
+    )
+    output = parser.parse_args().output
+    if output.exists():
+        parser.error("Choose a new output directory for the historical design study.")
+    make(output)

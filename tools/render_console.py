@@ -100,9 +100,9 @@ def capture_client(hwnd, width, height):
 
 
 def main():
-    from lightningkeeper.detector import Frame
-    from lightningkeeper.gui import Console
-    from lightningkeeper.storage import Recorder
+    from fulgurspec.detector import Frame
+    from fulgurspec.gui import Console
+    from fulgurspec.storage import Recorder
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
@@ -127,7 +127,7 @@ def main():
         parser.error("Compare appearances on the fixed recorded event.")
     # Temporary input and output products for replay are local to this process.
     with tempfile.TemporaryDirectory(dir=ROOT, prefix=".qa-screenshot-") as temp:
-        run = Path(temp) / "Maya2000Pro · December 4 event 50"
+        run = Path(temp) / "Maya2000Pro · recorded example"
         with np.load(ROOT / "examples" / "maya_event50.npz") as data:
             times = data["utc_ns"]
             meta = {
@@ -152,7 +152,7 @@ def main():
                 app.appearance.set(args.appearance.title())
             if args.record:
                 os.chdir(temp)
-                app.base.set("storm-recordings")
+                app.base.set("FulgurSpec recordings")
                 app.station.set("Simulation")
                 for channel in app.channels:
                     app.start(channel)

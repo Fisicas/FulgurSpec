@@ -5,8 +5,8 @@ import h5py
 import numpy as np
 import pytest
 
-from lightningkeeper.acquire import main as acquire
-from lightningkeeper.pair import extract, verify_pair
+from fulgurspec.acquire import main as acquire
+from fulgurspec.pair import extract, verify_pair
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"

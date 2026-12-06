@@ -5,8 +5,8 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from lightningkeeper.detector import Frame, Settings
-from lightningkeeper.storage import Recorder
+from fulgurspec.detector import Frame, Settings
+from fulgurspec.storage import Recorder
 
 
 class RecorderTests(unittest.TestCase):

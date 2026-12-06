@@ -1,4 +1,3 @@
-"""Continuous acquisition of lightning spectra and paired-station analysis."""
+"""Compatibility package for earlier station scripts."""
 
-DISPLAY_NAME = "LightningKeeper"
-__version__ = "0.1.1"
+from fulgurspec import DISPLAY_NAME as DISPLAY_NAME, __version__ as __version__

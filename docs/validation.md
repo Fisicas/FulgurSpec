@@ -1,4 +1,4 @@
-# Validation of the local development build
+# FulgurSpec validation
 
 ## Recorded storm spectra
 

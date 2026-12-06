@@ -7,9 +7,9 @@ import unittest
 import h5py
 import numpy as np
 
-from lightningkeeper.acquire import main as acquire
-from lightningkeeper.glm import match
-from lightningkeeper.pair import extract, read_pulses
+from fulgurspec.acquire import main as acquire
+from fulgurspec.glm import match
+from fulgurspec.pair import extract, read_pulses
 
 ROOT = Path(__file__).resolve().parents[1]
 

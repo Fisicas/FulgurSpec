@@ -10,13 +10,13 @@ from unittest.mock import patch
 import numpy as np
 from matplotlib.colors import to_hex
 
-from lightningkeeper.disk_usage import DiskTrend, sample_disk
+from fulgurspec.disk_usage import DiskTrend, sample_disk
 
 try:
     import tkinter as tk
 
-    from lightningkeeper import appearance
-    from lightningkeeper.gui import Console, EventFile, completed_events, start_worker
+    from fulgurspec import appearance
+    from fulgurspec.gui import Console, EventFile, completed_events, start_worker
 except ImportError:
     tk = None
 
@@ -45,7 +45,7 @@ class FieldConsoleTests(unittest.TestCase):
 
     def test_station_hardware_command_uses_only_its_own_trimmed_serial(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
-            with patch("lightningkeeper.gui.subprocess.Popen") as launch:
+            with patch("fulgurspec.gui.subprocess.Popen") as launch:
                 start_worker(tmp, "USB650", "Hardware", "  MY-SERIAL  ", 50, True, {})
             args = launch.call_args.args[0]
             self.assertEqual(args[args.index("--backend") + 1], "usb650")
@@ -54,7 +54,7 @@ class FieldConsoleTests(unittest.TestCase):
 
     def test_replay_command_preserves_source_serial(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
-            with patch("lightningkeeper.gui.subprocess.Popen") as launch:
+            with patch("fulgurspec.gui.subprocess.Popen") as launch:
                 run = start_worker(
                     tmp,
                     "USB650",

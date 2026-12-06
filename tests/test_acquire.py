@@ -8,9 +8,9 @@ import h5py
 import numpy as np
 import pytest
 
-from lightningkeeper import acquire, hardware
-from lightningkeeper.hardware_profile import station_profile
-from lightningkeeper.station_clock import _ntp_stamp, _unix_seconds
+from fulgurspec import acquire, hardware
+from fulgurspec.hardware_profile import station_profile
+from fulgurspec.station_clock import _ntp_stamp, _unix_seconds
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"

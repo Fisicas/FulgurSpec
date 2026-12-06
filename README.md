@@ -1,12 +1,14 @@
-<p align="center"><img src="docs/images/fulgurspec-storm-window-social-v04.png" width="820" alt="FulgurSpec Storm Window badge and the mean lightning emission spectrum from 710 to 895 nm"></p>
+<p align="center"><img src="docs/images/fulgurspec-storm-window-social-v04.png" width="820" alt="FulgurSpec with the Spectral Horizon icon and the mean lightning emission spectrum from 710 to 895 nm"></p>
 
-# LightningKeeper
+# FulgurSpec
 
-Record native, time-stamped spectra of atmospheric lightning with an Ocean Optics Maya2000Pro or USB650. Each station acquires continuously, detects optical transients against the preceding sky, and archives individual scans around each event. A second station can recover the same interval from its temporary full-frame copy even when its own detector missed the flash. The application runs locally on separate computers.
+FulgurSpec records time-stamped spectra of atmospheric lightning with the Ocean Optics Maya2000Pro and USB650. Each station compares incoming scans with the preceding sky background, then saves the raw spectra and signed excess around a flash. When the instruments run on separate computers, a trigger on either station can recover the same interval from both instruments' temporary recordings.
 
 ## Start recording
 
-Extract the complete folder onto each station. On Windows, open **Launch_LightningKeeper.cmd**. The console starts in Simulation. Choose **Recorded example** to try a measured 50 ms flash. For an observing run, release the serial in LightKeeper, select **Hardware** on the appropriate instrument card, enter the serial, choose a local output directory, and start the recorder. Review a short checkout file before the overnight run. [Two-station field guide](docs/field-guide.md) · [Driver setup and headless commands](docs/station-acquisition.md)
+Extract the station kit on each computer. On Windows, open **Launch_FulgurSpec.cmd**. The console starts in **Simulation**. To inspect a measured flash, select **Recorded example** on an instrument card, choose a local output folder and start the replay. The bundled Maya and USB650 examples cover the same nine seconds. You can inspect them while LightKeeper continues to use the spectrometers.
+
+For a hardware run, release the instrument in LightKeeper, select **Hardware** on its FulgurSpec card, enter the serial number and choose a local output folder. Make a short checkout recording before starting the overnight observation. [Two-station field guide](docs/field-guide.md) · [Driver setup and command-line recording](docs/station-acquisition.md)
 
 | First-night setting | Default |
 | --- | --- |
@@ -21,13 +23,13 @@ The 50 ms choice has measured precedent on both deployed spectrometers. A shorte
 
 ## Console and event review
 
-The recording view shows each worker's state, progress, live spectrum and acquisition health. Each device has its own exposure, thresholds, station metadata and clock settings. The event reviewer opens a completed file while the recorder continues. It shows the raw spectrum against the pre-flash median, the signed excess, recognized line positions and a pulse timeline. Select a pulse or step through its frames. The screenshot displays a measured flash from December 4.
+The recording view shows the live spectrum, frame cadence and acquisition status for each station. Each instrument has its own exposure, thresholds, station metadata and clock settings. Open a completed file in **Review events** while the next flash is being recorded. Select a pulse or step through its frames to compare the raw spectrum with its pre-flash median and inspect the signed excess at the marked line positions.
 
 Use **Appearance** at the top of the console to follow the Windows app color setting (**System**) or select **Light** or **Dark**. Each station remembers its choice. You can switch while recording or while stepping through a saved event.
 
-![Record page showing two independent 50 ms simulated instruments and live acquisition status](docs/images/record.png)
+![FulgurSpec recording two independent 50 ms simulated instruments](docs/images/fulgurspec-record-v01.png)
 
-![The same measured event frame with its pre-flash background, signed excess spectrum and pulse timeline in Light and Dark modes](docs/images/appearance-comparison-v01.png)
+![FulgurSpec showing the same measured flash and pre-flash background in Light and Dark modes](docs/images/fulgurspec-appearance-v01.png)
 
 ## Post-storm analysis
 
@@ -37,17 +39,19 @@ Use **Appearance** at the top of the console to follow the Windows app color set
 
 ## Data, tests and status
 
-The two bundled nine-second replay records contain single-scan spectra and read-return times from the same flash. The FulgurSpec social preview shows the equal-weight mean of 56 Maya candidate windows from the completed December 4 record. Each contributes one background-subtracted spectrum averaged over 20 scans of 50 ms each. The Spectral horizon badge uses the same measured curve. [Storm spectrum and provenance](examples/storm-composite-v01.md) · [Badge artwork](docs/storm-window.md) · [Single-flash replay data](examples/README.md)
+The examples come from a December 4 LightKeeper observation. The social preview plots the equal-weight mean of 56 Maya lightning-candidate windows. Each contributes one background-subtracted spectrum averaged over 20 scans of 50 ms each. The **Spectral Horizon** icon draws that same unsmoothed mean beneath the lightning channel. [Spectrum and provenance](examples/storm-composite-v01.md) · [Spectral Horizon artwork](docs/storm-window.md) · [Replay data](examples/README.md)
 
 The repository includes source and station launchers, tests, analysis utilities and a Windows icon. OceanDirect requires a separate vendor installation. [Field and replay validation](docs/validation.md) · [Inherited software notice](docs/LICENSE-LightKeeper.txt) · [Software license](LICENSE)
 
-Run from this folder with Python 3.12. The GUI uses Tk, NumPy, h5py and Matplotlib. The full test suite also uses pytest. Source checkouts and the portable source archive have the same layout.
+Run from this folder with Python 3.12 and Tk. Install the packages in `requirements.txt` for the console and replay tools, or `requirements-usb650.txt` on a USB650 hardware station. The test suite also uses pytest. Source checkouts and the portable station kit use the same commands.
 
 ```powershell
 python -B -X utf8 -m pytest -q
-python -B -X utf8 -m lightningkeeper
+python -B -X utf8 -m fulgurspec
 ```
 
 ## Citation
 
-Nelson, Michael Raymond. *LightningKeeper: Continuous event-triggered lightning spectroscopy*, version 0.1.1 (2026). Local development version. Cite the version used together with the primary references relevant to the measurement. [Machine-readable citation](CITATION.cff) · [Scientific references](docs/scientific-foundations.md)
+<img src="docs/images/storm-window-v03/a-spectral-horizon-176.png" width="40" height="40" align="left" alt="Spectral Horizon">
+
+Nelson, Michael Raymond (2026). *FulgurSpec* (version 0.2.0) [Computer software]. [Machine-readable citation](CITATION.cff) · [Scientific references](docs/scientific-foundations.md)

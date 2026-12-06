@@ -1,0 +1,20 @@
+# The station kit contains the approved identity and the source for reproducing it.
+# Earlier designs and recorder screenshots remain available in the checkout.
+/.gitignore export-ignore
+/.gitattributes export-ignore
+/Launch_LightningKeeper.cmd export-ignore
+/tools/make_artwork.py export-ignore
+/docs/fulgurspec-icons-v01.html export-ignore
+/docs/images/fulgurspec-v01 export-ignore
+/docs/images/fulgurspec-icon-board-v01.png export-ignore
+/docs/images/fulgurspec-social-preview-1s-v01.png export-ignore
+/docs/images/fulgurspec-storm-window-social-v02.png export-ignore
+/docs/images/fulgurspec-storm-window-social-v03.png export-ignore
+/docs/images/console.png export-ignore
+/docs/images/record.png export-ignore
+/docs/images/appearance-comparison-v01.png export-ignore
+/docs/images/naming-directions.png export-ignore
+/docs/images/storm-window-v02/*.ico export-ignore
+/docs/images/storm-window-v02/*-*.png export-ignore
+/docs/images/storm-window-v02/storm-illustration.png -export-ignore
+/docs/images/storm-window-v02/storm-mean-trace.svg export-ignore
