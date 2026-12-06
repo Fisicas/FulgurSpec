@@ -8,9 +8,11 @@ The two records come from a previously selected bright daytime event. They exerc
 
 [Export script](../tools/export_example.py)
 
+The current Storm Window artwork uses the equal-weight composite from the completed December 4 Maya record. [Storm composite and acquisition provenance](storm-composite-v01.md)
+
 ## One-second spectrum on the social preview
 
-The FulgurSpec preview uses Maya event 10, centered at **16:18:12.787 UTC on December 4, 2026**. It is the strongest one-second Maya average in the December 4 catalog by 777 nm excess. It came from the horizontal forest view through the 600 µm fiber and screen. LightKeeper averaged **20 scans at 50 ms each** in the block. The recorded start and end are 0.999984 s apart. The archive reports zero saturated scans. [Preview](../docs/images/fulgurspec-social-preview-1s-v01.png) · [Numerical spectrum](maya_event10_1s.npz)
+The earlier single-flash FulgurSpec preview uses historical Maya event 10, centered at **16:18:12.787 UTC on December 4, 2026**. It is the strongest one-second Maya average in the December 4 catalog by 777 nm excess. It came from the horizontal forest view through the 600 µm fiber and screen. LightKeeper averaged **20 scans at 50 ms each** in the block. The recorded start and end are 0.999984 s apart. The archive reports zero saturated scans. [Single-flash preview](../docs/images/fulgurspec-social-preview-1s-v01.png) · [Numerical spectrum](maya_event10_1s.npz)
 
 The plotted ordinate is the archived block mean minus the per-pixel median of **36 nearby quiet block means**, in detector counts per scan. Eighteen controls precede and eighteen follow the event. Their midpoints are 3.00–20.00 s from its midpoint. This reproduces the historical offline extraction. The live flash trigger uses preceding quiet frames. The horizontal axis is the November 1 Hg/Ar air-wavelength solution in increasing native pixel order. The plot shows 640–900 nm of the saved spectrum with gaps at flagged pixels. It applies no smoothing, resampling, continuum fit, amplitude normalization or radiometric correction. Text identifies the hydrogen, neutral nitrogen and neutral oxygen features.
 
