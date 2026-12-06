@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/fulgurspec-storm-window-social-v03.png" width="820" alt="FulgurSpec Storm Window badge and a measured near-infrared lightning spectrum drawn as a thin line"></p>
+<p align="center"><img src="docs/images/fulgurspec-storm-window-social-v04.png" width="820" alt="FulgurSpec Storm Window badge and the mean lightning emission spectrum from 710 to 895 nm"></p>
 
 # LightningKeeper
 

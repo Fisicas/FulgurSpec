@@ -16,7 +16,7 @@ from matplotlib.ticker import MaxNLocator
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "examples/maya_storm_composite_1s_v01.npz"
 MARK = ROOT / "docs/images/storm-window-v03/a-spectral-horizon-176.png"
-OUTPUT = ROOT / "docs/images/fulgurspec-storm-window-social-v03.png"
+OUTPUT = ROOT / "docs/images/fulgurspec-storm-window-social-v04.png"
 WINDOW_NM = (710, 895)
 COMPLEXES = (
     (746.8, "N I"),
@@ -75,7 +75,7 @@ def render(source, mark, output):
         fig.text(
             0.046,
             0.565,
-            "Near-infrared storm spectrum",
+            "Mean lightning emission spectrum",
             color=white,
             size=22,
             weight="bold",
@@ -83,7 +83,7 @@ def render(source, mark, output):
         fig.text(
             0.957,
             0.571,
-            "Mean excess signal (counts/scan)",
+            "Background-subtracted signal (counts/scan)",
             color=muted,
             ha="right",
             size=13,
@@ -122,7 +122,7 @@ def render(source, mark, output):
                 size=13,
                 weight="bold",
             )
-        fig.text(0.525, 0.039, "Air wavelength (nm)", ha="center", color=muted, size=13)
+        fig.text(0.525, 0.039, "Wavelength in air (nm)", ha="center", color=muted, size=13)
         fig.add_artist(Line2D([0.046, 0.957], [0.667, 0.667], color=cyan, lw=1.3))
         with output.open("xb") as stream:
             fig.savefig(
