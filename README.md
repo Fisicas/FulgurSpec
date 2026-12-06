@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/social-preview.png" width="820" alt="LightningKeeper and a measured lightning spectrum with oxygen and nitrogen peaks"></p>
+<p align="center"><img src="docs/images/fulgurspec-social-preview-1s-v01.png" width="820" alt="FulgurSpec and the measured one-second Maya lightning spectrum with hydrogen, nitrogen and oxygen features"></p>
 
 # LightningKeeper
 
@@ -23,11 +23,11 @@ The 50 ms choice has measured precedent on both deployed spectrometers. A shorte
 
 The recording view shows each worker's state, progress, live spectrum and acquisition health. Each device has its own exposure, thresholds, station metadata and clock settings. The event reviewer opens a completed file while the recorder continues. It shows the raw spectrum against the pre-flash median, the signed excess, recognized line positions and a pulse timeline. Select a pulse or step through its frames. The screenshot displays a measured flash from December 4.
 
-[Provisional naming and artwork directions](docs/images/naming-directions.png)
+Use **Appearance** at the top of the console to follow the Windows app color setting (**System**) or select **Light** or **Dark**. Each station remembers its choice. You can switch while recording or while stepping through a saved event.
 
 ![Record page showing two independent 50 ms simulated instruments and live acquisition status](docs/images/record.png)
 
-![Event review with raw and background spectra, signed excess and a pulse timeline](docs/images/console.png)
+![The same measured event frame with its pre-flash background, signed excess spectrum and pulse timeline in Light and Dark modes](docs/images/appearance-comparison-v01.png)
 
 ## Post-storm analysis
 
@@ -37,7 +37,9 @@ The recording view shows each worker's state, progress, live spectrum and acquis
 
 ## Data, tests and status
 
-The two bundled nine-second records contain actual single-scan spectra and read-return times from the same flash. These spectra also supply the trace on the provisional social preview. The repository includes source and station launchers, tests, analysis utilities, original artwork and a Windows icon. OceanDirect remains a separately installed vendor dependency. [Example provenance](examples/README.md) · [Field and replay validation](docs/validation.md) · [Inherited software notice](docs/LICENSE-LightKeeper.txt) · [Software license](LICENSE)
+The two bundled nine-second records contain single-scan spectra and read-return times from the same flash. The FulgurSpec social preview shows a different flash, Maya event 10, averaged over 20 scans of 50 ms each. Its vertical scale is excess detector counts per scan. [One-second spectrum and background](examples/README.md#one-second-spectrum-on-the-social-preview) · [Replay provenance](examples/README.md) · [Three FulgurSpec icon concepts](docs/images/fulgurspec-icon-board-v01.png)
+
+The repository includes source and station launchers, tests, analysis utilities and a Windows icon. OceanDirect requires a separate vendor installation. [Field and replay validation](docs/validation.md) · [Inherited software notice](docs/LICENSE-LightKeeper.txt) · [Software license](LICENSE)
 
 Run from this folder with Python 3.12. The GUI uses Tk, NumPy, h5py and Matplotlib. The full test suite also uses pytest. Source checkouts and the portable source archive have the same layout.
 
@@ -48,4 +50,4 @@ python -B -X utf8 -m lightningkeeper
 
 ## Citation
 
-Nelson, Michael Raymond. *LightningKeeper: Continuous event-triggered lightning spectroscopy*, version 0.1.0 (2026). Local development version. Cite the version used together with the primary references relevant to the measurement. [Machine-readable citation](CITATION.cff) · [Scientific references](docs/scientific-foundations.md)
+Nelson, Michael Raymond. *LightningKeeper: Continuous event-triggered lightning spectroscopy*, version 0.1.1 (2026). Local development version. Cite the version used together with the primary references relevant to the measurement. [Machine-readable citation](CITATION.cff) · [Scientific references](docs/scientific-foundations.md)

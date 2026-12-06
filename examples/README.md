@@ -7,3 +7,19 @@ The `counts` arrays retain the archived single-scan readings, including the orig
 The two records come from a previously selected bright daytime event. They exercise the complete program with a measured pulse and real backgrounds. They provide no estimate of nighttime sensitivity, false-positive rate or calibration.
 
 [Export script](../tools/export_example.py)
+
+## One-second spectrum on the social preview
+
+The FulgurSpec preview uses Maya event 10, centered at **16:18:12.787 UTC on December 4, 2026**. It is the strongest one-second Maya average in the December 4 catalog by 777 nm excess. It came from the horizontal forest view through the 600 µm fiber and screen. LightKeeper averaged **20 scans at 50 ms each** in the block. The recorded start and end are 0.999984 s apart. The archive reports zero saturated scans. [Preview](../docs/images/fulgurspec-social-preview-1s-v01.png) · [Numerical spectrum](maya_event10_1s.npz)
+
+The plotted ordinate is the archived block mean minus the per-pixel median of **36 nearby quiet block means**, in detector counts per scan. Eighteen controls precede and eighteen follow the event. Their midpoints are 3.00–20.00 s from its midpoint. This reproduces the historical offline extraction. The live flash trigger uses preceding quiet frames. The horizontal axis is the November 1 Hg/Ar air-wavelength solution in increasing native pixel order. The plot shows 640–900 nm of the saved spectrum with gaps at flagged pixels. It applies no smoothing, resampling, continuum fit, amplitude normalization or radiometric correction. Text identifies the hydrogen, neutral nitrogen and neutral oxygen features.
+
+In the 670–705 nm interval the neighboring-pixel scatter is **3.47 counts/scan** for this curve and **11.31 counts/scan** for the earlier event-50 preview. The estimate is 1.4826 times the median absolute deviation of adjacent-channel differences, divided by √2, using the 75 valid pairs in each trace. This describes the appearance of two different flashes with different sky backgrounds. It cannot isolate the effect of exposure averaging.
+
+The archive contains the complete 2,068-pixel block mean, control median, signed excess, both wavelength axes, the original bad-pixel mask, control row IDs and host timestamps. Its metadata identifies the closed hourly file, zero-based row 1092, and SHA-256 digests for the closed file, earlier catalog snapshot and calibration. Those two hourly file hashes differ. The export checks the row timestamps and reproduces the earlier signal, control and difference spectra on every channel within their CSV rounding precision. The data were recorded by Michael Raymond Nelson.
+
+Render a new PNG in a fresh location from the repository root with the following command. To re-export from the original one-second archive, use the script's `export` subcommand with the completed LightKeeper run directory, the Maya event catalog directory and the wavelength calibration JSON. Both commands create new output files. [Export and render script](../tools/make_fulgurspec_preview.py)
+
+```powershell
+python -B -X utf8 tools/make_fulgurspec_preview.py render --output preview-local.png
+```

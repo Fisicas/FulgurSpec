@@ -1,4 +1,4 @@
-"""Render the Windows desktop console with the bundled Maya replay. Captures only its client area."""
+"""Capture the Windows console using the bundled Maya replay or local simulation."""
 
 import argparse
 import os
@@ -107,6 +107,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument(
+        "--appearance",
+        choices=("system", "light", "dark", "compare"),
+        default="system",
+        help="Capture a particular appearance or place Light and Dark side by side.",
+    )
+    parser.add_argument(
         "--record",
         action="store_true",
         help="Show the live Record page with two simulators",
@@ -117,6 +123,8 @@ def main():
         parser.error("Native Windows Tk is required for this screenshot tool")
     if args.output.exists():
         parser.error("Choose a new output filename")
+    if args.record and args.appearance == "compare":
+        parser.error("Compare appearances on the fixed recorded event.")
     # Temporary input and output products for replay are local to this process.
     with tempfile.TemporaryDirectory(dir=ROOT, prefix=".qa-screenshot-") as temp:
         run = Path(temp) / "Maya2000Pro · December 4 event 50"
@@ -138,8 +146,10 @@ def main():
         app = None
         try:
             root.geometry("1280x840+2800+100")
-            app = Console(root)
+            app = Console(root, appearance_path=Path(temp) / "appearance.txt")
             root.geometry("1280x840+2800+100")
+            if args.appearance != "compare":
+                app.appearance.set(args.appearance.title())
             if args.record:
                 os.chdir(temp)
                 app.base.set("storm-recordings")
@@ -161,11 +171,26 @@ def main():
                 app.review.region.set("630–945 nm")
                 app.review.redraw()
                 app.review.canvas.draw()
-            root.update()
-            root.update_idletasks()
-            image = capture_client(
-                root.winfo_id(), root.winfo_width(), root.winfo_height()
-            )
+
+            def capture():
+                root.update()
+                root.update_idletasks()
+                return capture_client(
+                    root.winfo_id(), root.winfo_width(), root.winfo_height()
+                )
+
+            if args.appearance == "compare":
+                captures = []
+                for mode in ("Light", "Dark"):
+                    app.appearance.set(mode)
+                    app.review.canvas.draw()
+                    captures.append(capture())
+                width, height = captures[0].size
+                image = Image.new("RGB", (2 * width, height))
+                for index, pane in enumerate(captures):
+                    image.paste(pane, (width * index, 0))
+            else:
+                image = capture()
             args.output.parent.mkdir(exist_ok=True, parents=True)
             with args.output.open("xb") as dest:
                 image.save(dest, format="PNG")

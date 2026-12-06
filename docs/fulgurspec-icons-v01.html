@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FulgurSpec · Three icon directions</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f2f3f1; color: #142030; font-family: "Segoe UI", system-ui, sans-serif; }
+    main { max-width: 1360px; margin: auto; padding: 38px 48px 34px; }
+    header { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; border-bottom: 1px solid #93a0aa; padding-bottom: 17px; }
+    h1 { margin: 0; font-size: 48px; font-weight: 650; letter-spacing: -2.8px; line-height: 1.06; }
+    .subtitle, .sizes { color: #49606b; font-family: Consolas, ui-monospace, monospace; }
+    .subtitle { font-size: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 21px; margin-top: 25px; }
+    article { min-width: 0; }
+    .figure { display: grid; place-items: center; background: #fff; border: 1px solid #d4dadd; border-radius: 5px 5px 0 0; height: clamp(200px,21vw,285px); }
+    .figure img { width: 64%; height: 78%; object-fit: contain; }
+    .figure .c { transform: scale(1.22); }
+    .strip { background: #202b3a; color: #e9edf0; height: 57px; border-radius: 0 0 5px 5px; padding: 0 16px; display: flex; align-items: center; gap: 13px; }
+    .strip img { width: 32px; height: 32px; object-fit: contain; padding: 2px; border-radius: 6px; background: #f7f9fb; }
+    .strip img:nth-child(2) { width: 20px; height: 20px; padding: 1px; border-radius: 4px; }
+    .sizes { margin-left: auto; color: #d1dde1; font-size: 12px; }
+    h2 { margin: 17px 0 5px; font-size: 24px; line-height: 1.17; letter-spacing: -.65px; font-weight: 650; }
+    .option { color: #3a6671; font-family: Consolas, ui-monospace, monospace; font-size: 16px; margin-right: 8px; vertical-align: 2px; }
+    p { margin: 0; max-width: 34ch; font-size: 16px; line-height: 1.46; color: #41535d; }
+    a { color: inherit; display: grid; width: 100%; height: 100%; place-items: center; }
+    a:focus-visible { outline: 3px solid #00748c; outline-offset: -4px; }
+    @media (max-width: 850px) {
+      main { padding: 24px; } .grid { gap: 12px; } .figure { height: 180px; }
+      .strip { padding: 0 8px; gap: 5px; } .sizes { font-size: 10px; }
+    }
+    @media (max-width: 610px) {
+      header { display: block; } h1 { margin-bottom: 8px; } .grid { grid-template-columns: 1fr; gap: 28px; }
+      .figure { height: 210px; } p { max-width: none; }
+    }
+  </style>
+</head>
+<body><main>
+  <header><h1>FulgurSpec</h1><span class="subtitle">Three icon directions</span></header>
+  <section class="grid" aria-label="Icon options">
+    <article>
+      <div class="figure"><a href="images/fulgurspec-v01/a-line-cut.png" aria-label="Open the full-size Line Cut icon"><img src="images/fulgurspec-v01/a-line-cut.png" alt="A cyan discharge cutting across five vertical bars"></a></div>
+      <div class="strip"><img src="images/fulgurspec-v01/a-line-cut.png" alt=""><img src="images/fulgurspec-v01/a-line-cut.png" alt=""><span class="sizes">32 &amp; 20 px</span></div>
+      <h2><span class="option">A</span>Line Cut</h2><p>A flash cuts through a set of emission lines.</p>
+    </article>
+    <article>
+      <div class="figure"><a href="images/fulgurspec-v01/b-storm-window.png" aria-label="Open the full-size Storm Window icon"><img src="images/fulgurspec-v01/b-storm-window.png" alt="A branching white lightning channel under a cloud, enclosed by a cyan rim"></a></div>
+      <div class="strip"><img src="images/fulgurspec-v01/b-storm-window.png" alt=""><img src="images/fulgurspec-v01/b-storm-window.png" alt=""><span class="sizes">32 &amp; 20 px</span></div>
+      <h2><span class="option">B</span>Storm Window</h2><p>A branching lightning channel fills a circular field of view.</p>
+    </article>
+    <article>
+      <div class="figure"><a href="images/fulgurspec-v01/c-spectral-f.png" aria-label="Open the full-size Spectral F icon"><img class="c" src="images/fulgurspec-v01/c-spectral-f.png" alt="Forward-leaning F with three blue, cyan and violet bands"></a></div>
+      <div class="strip"><img src="images/fulgurspec-v01/c-spectral-f.png" alt=""><img src="images/fulgurspec-v01/c-spectral-f.png" alt=""><span class="sizes">32 &amp; 20 px</span></div>
+      <h2><span class="option">C</span>Spectral F</h2><p>Three bands of dispersed light complete the initial.</p>
+    </article>
+  </section>
+</main></body></html>

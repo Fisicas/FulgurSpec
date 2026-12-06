@@ -22,13 +22,10 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
 from . import DISPLAY_NAME
+from . import appearance
 from .detector import Settings
 from .disk_usage import DiskTrend, sample_disk
 
-NAVY = "#173345"
-TEAL = "#007c80"
-GOLD = "#ae6018"
-MUTED = "#536a76"
 CHANNELS = {"Maya2000Pro": "maya", "USB650": "usb650"}
 
 
@@ -198,16 +195,21 @@ class EventFile:
         )
 
 
-def set_axis(axis, ylabel):
-    axis.set_ylabel(ylabel, color=NAVY, fontsize=9)
+def set_axis(axis, ylabel, palette):
+    axis.figure.set_facecolor(palette.field)
+    axis.set_facecolor(palette.field)
+    axis.set_ylabel(ylabel, color=palette.text, fontsize=9)
+    axis.xaxis.label.set_color(palette.text)
+    axis.spines[["bottom", "left"]].set_color(palette.border)
     axis.spines[["top", "right"]].set_visible(False)
-    axis.tick_params(labelsize=8, colors=MUTED)
-    axis.grid(axis="y", alpha=0.14)
+    axis.tick_params(labelsize=8, colors=palette.muted)
+    axis.grid(axis="y", color=palette.border, alpha=0.32)
 
 
 class ReviewPane(ttk.Frame):
-    def __init__(self, master):
+    def __init__(self, master, palette):
         super().__init__(master, padding=12)
+        self.palette = palette
         self.event = None
         self.folder = None
         self.files = []
@@ -251,6 +253,7 @@ class ReviewPane(ttk.Frame):
             3, 1, gridspec_kw={"height_ratios": [2.1, 2.1, 1]}
         )
         self.canvas = FigureCanvasTkAgg(fig, master=self)
+        self.canvas.get_tk_widget().configure(background=palette.field)
         self.canvas.get_tk_widget().grid(row=1, column=1, sticky="nsew")
         self.canvas.mpl_connect("button_press_event", self.click_frame)
         controls = ttk.Frame(self)
@@ -280,12 +283,15 @@ class ReviewPane(ttk.Frame):
             anchor="w",
         )
         self.detail.grid(row=3, column=0, columnspan=2, sticky="ew")
+        self.format_empty_axes()
+
+    def format_empty_axes(self):
         for axis, label in [
             (self.raw_axis, "Counts"),
             (self.excess_axis, "Excess counts"),
             (self.time_axis, "Score"),
         ]:
-            set_axis(axis, label)
+            set_axis(axis, label, self.palette)
         self.excess_axis.set_xlabel("Wavelength (nm)")
         self.time_axis.set_xlabel("Elapsed host time (s)")
 
@@ -305,6 +311,7 @@ class ReviewPane(ttk.Frame):
             self.current = -1
             for axis in (self.raw_axis, self.excess_axis, self.time_axis):
                 axis.clear()
+            self.format_empty_axes()
             self.canvas.draw_idle()
             self.detail.configure(
                 text="This directory contains no completed event files."
@@ -357,9 +364,10 @@ class ReviewPane(ttk.Frame):
 
     def redraw(self):
         if self.current >= 0:
-            index = self.current
-            self.current = -1
-            self.slide(index)
+            self.draw_frame()
+        else:
+            self.format_empty_axes()
+            self.canvas.draw_idle()
 
     def slide(self, value):
         if self.event is None:
@@ -369,20 +377,30 @@ class ReviewPane(ttk.Frame):
         if idx == self.current:
             return
         self.current = idx
-        raw, background, excess = event.spectra(idx)
+        self.frame_spectra = event.spectra(idx)
+        self.draw_frame()
+
+    def draw_frame(self):
+        event, idx = self.event, self.current
+        raw, background, excess = self.frame_spectra
+        p = self.palette
         for axis in (self.raw_axis, self.excess_axis, self.time_axis):
             axis.clear()
-        self.raw_axis.plot(event.wavelength, raw, lw=0.9, color=NAVY, label="Raw scan")
+        self.raw_axis.plot(
+            event.wavelength, raw, lw=0.9, color=p.text, label="Raw scan"
+        )
         self.raw_axis.plot(
             event.wavelength,
             background,
             lw=0.9,
-            color=GOLD,
+            color=p.secondary,
             label=f"Pre-flash background ({event.n_background} scans)",
         )
-        self.raw_axis.legend(loc="upper right", fontsize=8, frameon=False, ncol=2)
-        self.excess_axis.plot(event.wavelength, excess, lw=1, color=TEAL)
-        self.excess_axis.axhline(0, color=MUTED, lw=0.6)
+        self.raw_axis.legend(
+            loc="upper right", fontsize=8, frameon=False, ncol=2, labelcolor=p.text
+        )
+        self.excess_axis.plot(event.wavelength, excess, lw=1, color=p.accent)
+        self.excess_axis.axhline(0, color=p.muted, lw=0.6)
         windows = {"350–690 nm": (350.0, 690.0), "630–945 nm": (630.0, 945.0)}
         bounds = windows.get(
             self.region.get(), (event.wavelength[0], event.wavelength[-1])
@@ -416,7 +434,7 @@ class ReviewPane(ttk.Frame):
         for wavelength, species in references:
             if bounds[0] <= wavelength <= bounds[1]:
                 self.excess_axis.axvline(
-                    wavelength, color=MUTED, lw=0.5, ls=":", alpha=0.75
+                    wavelength, color=p.muted, lw=0.5, ls=":", alpha=0.75
                 )
                 if self.region.get() in windows:
                     self.excess_axis.text(
@@ -426,7 +444,7 @@ class ReviewPane(ttk.Frame):
                         rotation=90,
                         transform=self.excess_axis.get_xaxis_transform(),
                         fontsize=7,
-                        color=MUTED,
+                        color=p.muted,
                         ha="right",
                         va="top",
                     )
@@ -435,18 +453,18 @@ class ReviewPane(ttk.Frame):
             event.frames["mono_ns"] - int(event.frames[0]["mono_ns"])
         ) * 1e-9
         scores = event.frames["score"]
-        self.time_axis.plot(self.relative, scores, color=NAVY, lw=0.8)
+        self.time_axis.plot(self.relative, scores, color=p.text, lw=0.8)
         self.time_axis.scatter(
-            self.relative[event.peaks], scores[event.peaks], s=20, color=GOLD
+            self.relative[event.peaks], scores[event.peaks], s=20, color=p.secondary
         )
-        self.time_axis.axvline(self.relative[idx], color=TEAL)
+        self.time_axis.axvline(self.relative[idx], color=p.accent)
         self.time_axis.set_xlabel("Time from first saved frame (s)", fontsize=9)
         for axis, label in [
             (self.raw_axis, "Counts"),
             (self.excess_axis, "Excess counts"),
             (self.time_axis, "Score"),
         ]:
-            set_axis(axis, label)
+            set_axis(axis, label, p)
         row = event.frames[idx]
         flags = "   •   saturated" if row["saturated"] else ""
         if row["gap_before"]:
@@ -479,8 +497,15 @@ class ReviewPane(ttk.Frame):
 
 
 class Console:
-    def __init__(self, root):
+    def __init__(self, root, *, appearance_path=None):
         self.root = root
+        self.appearance_path = appearance_path or appearance.preference_path()
+        self.appearance = tk.StringVar(
+            master=root, value=appearance.read_preference(self.appearance_path)
+        )
+        self.palette = self.selected_palette()
+        self.next_appearance_check = 0.0
+        appearance.apply_widgets(root, self.palette)
         self.runs = {}
         self.last_status = {}
         self.displayed = None
@@ -499,30 +524,28 @@ class Console:
         self.root.geometry("1080x760")
         self.root.minsize(850, 590)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
-        style = ttk.Style(root)
-        style.configure("Strong.TLabel", font=("Segoe UI", 10, "bold"), foreground=NAVY)
-        header = tk.Frame(root, bg=NAVY, padx=18, pady=12)
+        root.bind("<Map>", self.window_mapped, add="+")
+        header = ttk.Frame(root, padding=(18, 12))
         header.pack(fill="x")
-        tk.Label(
-            header,
-            text=DISPLAY_NAME,
-            fg="white",
-            bg=NAVY,
-            font=("Segoe UI", 17, "bold"),
-        ).pack(side="left")
-        tk.Label(
-            header,
-            text="Atmospheric discharge spectra",
-            fg="#b3d7d8",
-            bg=NAVY,
-            font=("Segoe UI", 10),
+        ttk.Label(header, text=DISPLAY_NAME, style="Title.TLabel").pack(side="left")
+        ttk.Label(
+            header, text="Atmospheric discharge spectra", style="Muted.TLabel"
         ).pack(side="left", padx=15)
-        self.clock = tk.Label(header, bg=NAVY, fg="white", font=("Consolas", 10))
+        self.clock = ttk.Label(header, style="Clock.TLabel")
         self.clock.pack(side="right")
+        self.appearance_box = ttk.Combobox(
+            header,
+            values=appearance.MODES,
+            state="readonly",
+            width=8,
+            textvariable=self.appearance,
+        )
+        self.appearance_box.pack(side="right", padx=(4, 18))
+        ttk.Label(header, text="Appearance").pack(side="right")
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=10, pady=10)
         record = ttk.Frame(self.tabs, padding=10)
-        self.review = ReviewPane(self.tabs)
+        self.review = ReviewPane(self.tabs, self.palette)
         self.tabs.add(record, text="   Record   ")
         self.tabs.add(self.review, text="   Review events   ")
         record.columnconfigure(1, weight=1)
@@ -575,7 +598,7 @@ class Console:
             )
             scratch.grid(row=4, column=0, columnspan=2, sticky="w", pady=4)
             status = ttk.Label(
-                frame, text="Ready for simulation", foreground=MUTED, wraplength=260
+                frame, text="Ready for simulation", style="Muted.TLabel", wraplength=260
             )
             status.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(4, 2))
             buttons = ttk.Frame(frame)
@@ -655,11 +678,12 @@ class Console:
         select.bind("<<ComboboxSelected>>", lambda e: self.draw_status())
         fig = Figure(figsize=(6.7, 4.5), dpi=100, layout="constrained")
         self.axis = fig.add_subplot()
-        set_axis(self.axis, "Detector counts")
+        set_axis(self.axis, "Detector counts", self.palette)
         self.axis.set_xlabel("Wavelength (nm)")
         self.axis.set_xlim(300, 1000)
-        (self.live_line,) = self.axis.plot([], [], lw=0.9, color=TEAL)
+        (self.live_line,) = self.axis.plot([], [], lw=0.9, color=self.palette.accent)
         self.live = FigureCanvasTkAgg(fig, master=plot)
+        self.live.get_tk_widget().configure(background=self.palette.field)
         self.live.get_tk_widget().grid(row=1, column=0, sticky="nsew")
         self.health = ttk.Label(
             plot,
@@ -670,7 +694,48 @@ class Console:
         self.health.grid(row=2, column=0, sticky="ew", pady=(8, 0))
         self.space = ttk.Label(plot, text="Checking recording volume…", wraplength=600)
         self.space.grid(row=3, column=0, sticky="ew", pady=(5, 0))
+        self.appearance.trace_add("write", self.appearance_changed)
         self.poll()
+
+    def selected_palette(self):
+        mode = self.appearance.get()
+        if mode == "System":
+            return appearance.system_palette(self.root)
+        return appearance.DARK if mode == "Dark" else appearance.LIGHT
+
+    def window_mapped(self, event):
+        if isinstance(event.widget, (tk.Tk, tk.Toplevel)):
+            appearance.set_titlebar(event.widget, self.palette == appearance.DARK)
+
+    def refresh_appearance(self):
+        palette = self.selected_palette()
+        if self.palette == palette:
+            return
+        self.palette = palette
+        appearance.apply_widgets(self.root, palette)
+        for window in [self.root, *self.root.winfo_children()]:
+            if isinstance(window, (tk.Tk, tk.Toplevel)):
+                window.configure(background=palette.surface)
+                appearance.set_titlebar(window, palette == appearance.DARK)
+        set_axis(self.axis, "Detector counts", palette)
+        self.live_line.set_color(palette.accent)
+        self.live.get_tk_widget().configure(background=palette.field)
+        self.review.canvas.get_tk_widget().configure(background=palette.field)
+        self.live.draw_idle()
+        self.review.palette = palette
+        self.review.redraw()
+
+    def appearance_changed(self, *_):
+        self.refresh_appearance()
+        try:
+            appearance.save_preference(self.appearance_path, self.appearance.get())
+        except OSError as exc:
+            messagebox.showwarning(
+                "Appearance",
+                f"The choice applies to this session. "
+                f"Saving the preference failed: {exc}",
+                parent=self.root,
+            )
 
     def mode_changed(self, name):
         row = self.channels[name]
@@ -714,6 +779,8 @@ class Console:
     def setup(self, name):
         row = self.channels[name]
         window = tk.Toplevel(self.root)
+        window.configure(background=self.palette.surface)
+        window.bind("<Map>", self.window_mapped, add="+")
         window.title(f"{name}  |  Timing and detector settings")
         window.transient(self.root)
         window.grab_set()
@@ -935,6 +1002,10 @@ class Console:
         self.disk_worker.start()
 
     def poll(self):
+        now = time.monotonic()
+        if self.appearance.get() == "System" and now >= self.next_appearance_check:
+            self.refresh_appearance()
+            self.next_appearance_check = now + 2
         self.clock.configure(text=datetime.now(timezone.utc).strftime("%H:%M:%S UTC"))
         for name, run in self.runs.items():
             row = self.channels[name]

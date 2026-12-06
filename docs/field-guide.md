@@ -2,6 +2,8 @@
 
 ## Before instrument handoff
 
+On either PC, the **Appearance** selector applies to the recorder controls, live spectrum and event reviewer. **System** is the default and follows the Windows app color setting while the console is open. Choose **Light** or **Dark** for a fixed appearance on that account. You can change it during acquisition or with a saved pulse selected. Each station stores the choice in its own user profile. Standard file pickers and Windows message boxes use the operating system's dialog appearance.
+
 Extract the complete source folder onto each station's local drive. Use the Python that already works with LightKeeper on that computer if it includes NumPy, h5py, Matplotlib and Tk. The December 4 configuration used a Windows 11 Maya station with OceanDirect and a Windows 10 USB650 station with pyseabreeze. The application starts in **Simulation**. Choose **Recorded example** to replay a real December 4 spectrum on either instrument tab. A replay or simulation uses no spectrometer. Enter a writable local destination outside the source directory.
 
 On Windows, double-click `Launch_LightningKeeper.cmd`. An explicit `LIGHTNINGKEEPER_PYTHON` path takes priority. The launcher also recognizes a project-local virtual environment, the LightKeeper interpreter override, the shared scientific environment and the Python 3.12 launcher. For example, from a PowerShell in the extracted folder on the Maya computer:

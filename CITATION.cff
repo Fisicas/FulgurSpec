@@ -6,7 +6,7 @@ authors:
   - family-names: Nelson
     given-names: Michael Raymond
     orcid: "https://orcid.org/0009-0004-9809-9842"
-version: "0.1.0"
+version: "0.1.1"
 license: MIT
 keywords:
   - lightning spectroscopy
