@@ -14,6 +14,7 @@ from . import DISPLAY_NAME
 
 
 MODES = ("System", "Light", "Dark")
+PERSISTENCE = ("Off", *(f"{n} s" for n in range(1, 11)))
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,24 @@ def read_preference(path: Path) -> str:
 def save_preference(path: Path, mode: str) -> None:
     if mode not in MODES:
         raise ValueError(f"Unknown appearance: {mode}")
+    _save_value(path, mode)
+
+
+def read_persistence(path: Path) -> str:
+    try:
+        value = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return "1 s"
+    return value if value in PERSISTENCE else "1 s"
+
+
+def save_persistence(path: Path, value: str) -> None:
+    if value not in PERSISTENCE:
+        raise ValueError(f"Unknown trace persistence: {value}")
+    _save_value(path, value)
+
+
+def _save_value(path: Path, mode: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=path.parent)
     temporary = Path(name)

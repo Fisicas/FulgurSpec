@@ -1,4 +1,5 @@
 import argparse
+from pathlib import Path
 
 from . import DISPLAY_NAME, __version__
 
@@ -11,10 +12,29 @@ def main():
     parser.add_argument(
         "--version", action="version", version=f"{DISPLAY_NAME} {__version__}"
     )
-    parser.parse_args()
+    view = parser.add_mutually_exclusive_group()
+    view.add_argument(
+        "--review", type=Path, metavar="RUN", help="Open a read-only event browser"
+    )
+    view.add_argument(
+        "--monitor",
+        type=Path,
+        metavar="RUN",
+        help="Read live previews and completed events",
+    )
+    args = parser.parse_args()
+    if args.review:
+        if not args.review.is_dir():
+            parser.error("Select an existing run directory")
+        from .gui import review_only
+
+        review_only(args.review)
+        return
     from .gui import main as show_console
 
-    show_console()
+    if args.monitor and not (args.monitor / "status.json").is_file():
+        parser.error("Select a run directory containing status.json")
+    show_console(monitor=args.monitor)
 
 
 if __name__ == "__main__":

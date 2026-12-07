@@ -12,6 +12,7 @@ from pathlib import Path
 import platform
 from queue import Full, Queue
 import socket
+import shutil
 import sys
 from threading import Thread
 import time
@@ -50,6 +51,58 @@ def _write_json(path, record):
             if attempt == 4:
                 raise
             time.sleep(0.005 * 2**attempt)
+
+
+class StormStop:
+    def __init__(self, path, deadline):
+        self.path = path
+        self.deadline = deadline
+
+    def exists(self):
+        if self.deadline is not None and time.time() >= self.deadline:
+            self.path.touch(exist_ok=True)
+        return self.path.exists()
+
+
+def collect_dark(device, axis, valid, output, stop_path, state):
+    state.update(state="collecting dark", message="Keep the optical input covered")
+    _write_json(output / "status.json", state)
+    scans, stamps, starts, ends = [], [], [], []
+    for _ in range(32):
+        if stop_path.exists():
+            return None
+        starts.append(time.perf_counter_ns())
+        scan = np.asarray(device.read(), dtype=float).copy()
+        ends.append(time.perf_counter_ns())
+        stamps.append(utc_now_ns())
+        if scan.shape != axis.shape or not np.isfinite(scan[valid]).all():
+            raise ValueError("Invalid covered detector scan")
+        scans.append(scan)
+    median = np.median(scans, axis=0)
+    temporary = output / "covered_dark.partial"
+    with temporary.open("xb") as handle:
+        np.savez_compressed(
+            handle,
+            raw_counts=scans,
+            median_counts=median,
+            utc_ns=stamps,
+            read_start_mono_ns=starts,
+            mono_ns=ends,
+            wavelength_nm=axis,
+            valid_mask=valid,
+            hardware_json=json.dumps(device.metadata),
+        )
+    temporary.replace(output / "covered_dark.npz")
+    state.update(state="awaiting uncover", message="Uncover the input and confirm")
+    _write_json(output / "status.json", state)
+    while not (output / "uncovered.confirmed").exists():
+        if stop_path.exists():
+            return None
+        time.sleep(0.1)
+    if stop_path.exists():
+        return None
+    device.read()  # Discard the first read after the operator uncovers the input.
+    return median
 
 
 def _replay_source(path, expected_serial):
@@ -182,13 +235,29 @@ def _process_frames(
     def consume():
         last_update = 0.0
         frame = result = None
+        strongest = None
+        strongest_score = 0.0
+
+        def preview_counts(scan):
+            values = scan.counts[channels]
+            if recorder.covered_dark is not None:
+                values = values - recorder.covered_dark[channels]
+            return [float(v) if np.isfinite(v) else None for v in values]
 
         def update_preview():
-            preview = frame.counts[channels]
-            values = [float(v) if np.isfinite(v) else None for v in preview]
+            if hasattr(spool, "status"):
+                state["block_progress"] = spool.status
+            if strongest is not None:
+                state["flash_preview"] = dict(
+                    mono_ns=strongest.mono_ns,
+                    utc_ns=strongest.utc_ns,
+                    display_ns=time.perf_counter_ns() if replay else strongest.mono_ns,
+                    counts=preview_counts(strongest),
+                )
             state.update(
                 utc_ns=int(frame.utc_ns),
-                counts=values,
+                preview_mono_ns=int(frame.mono_ns),
+                counts=preview_counts(frame),
                 peak_counts=float(np.max(frame.counts[valid])),
                 score=float(result.score),
                 trigger_state=result.state,
@@ -204,9 +273,31 @@ def _process_frames(
                         update_preview()
                     break
                 frame = item
-                if spool is not None:
-                    spool.push(frame)
                 result = recorder.push(frame)
+                if spool is not None:
+                    if hasattr(spool, "push_result"):
+                        spool.push_result(frame, result)
+                    else:
+                        spool.push(frame)
+                if state["frames"] == 0 and "storm_id" in state:
+                    previous = state.get("previous_last_reported_utc_ns")
+                    _write_json(
+                        out / "segment_link.json",
+                        dict(
+                            storm_id=state["storm_id"],
+                            segment=state["segment"],
+                            previous_segment=state.get("previous_segment"),
+                            previous_last_reported_utc_ns=previous,
+                            first_read_utc_ns=int(frame.utc_ns),
+                            reported_read_interval_ns=int(frame.utc_ns) - previous
+                            if previous is not None
+                            else None,
+                        ),
+                    )
+                if result.triggered and (
+                    strongest is None or result.score > strongest_score
+                ):
+                    strongest, strongest_score = frame, result.score
                 state["frames"] += 1
                 state["events"] = max(state["events"], result.event_id or 0)
                 now = time.monotonic()
@@ -215,6 +306,7 @@ def _process_frames(
                     update_preview()
                     try:
                         _write_json(out / "status.json", dict(state))
+                        strongest, strongest_score = None, 0.0
                     except PermissionError:
                         # An external viewer may temporarily lock this optional
                         # preview. Keep storing spectra and retry next update.
@@ -317,9 +409,24 @@ def record(args):
     try:
         with ExitStack() as stack:
             user_meta = _read_json(args.metadata)
+            if "storm_id" in user_meta and "segment" in user_meta:
+                state.update(
+                    {
+                        k: user_meta.get(k)
+                        for k in (
+                            "storm_id",
+                            "segment",
+                            "previous_segment",
+                            "previous_last_reported_utc_ns",
+                        )
+                    }
+                )
             settings = Settings(**_read_json(args.settings))
             replay = args.backend == "replay"
-            stop_path = args.stop_file or output / "stop.request"
+            stop_path = StormStop(
+                args.stop_file or output / "stop.request",
+                getattr(args, "end_unix", None),
+            )
             if replay:
                 axis, hardware, valid, frames = _replay_source(
                     args.replay_file, args.serial
@@ -389,7 +496,9 @@ def record(args):
                 clock_offset_convention="UTC reference minus host; original timestamps retained",
                 read_timing="Host read-return time; exposure boundaries are approximate",
                 queue_frames=args.queue_frames,
-                scratch_requested=args.spool,
+                scratch_requested=bool(
+                    args.spool or getattr(args, "paired_blocks", None)
+                ),
             )
             if replay:
                 metadata["station_clock"] = "archived source clock"
@@ -399,14 +508,93 @@ def record(args):
             else:
                 metadata.update(profile)
             metadata["excluded_pixels"] = int((~valid).sum())
+            covered = getattr(args, "covered_dark", False)
+            if covered and replay:
+                raise ValueError("Covered calibration requires a live device")
+            if covered:
+                metadata["covered_reference"] = "covered_dark.npz"
+            reference = getattr(args, "reuse_dark", None)
+            if reference:
+                if covered or replay:
+                    raise ValueError("Choose a single live covered reference mode")
+                with np.load(reference, allow_pickle=False) as ref:
+                    if (
+                        json.loads(str(ref["hardware_json"])) != hardware
+                        or not np.array_equal(ref["wavelength_nm"], axis)
+                        or not np.array_equal(ref["valid_mask"], valid)
+                    ):
+                        raise ValueError(
+                            "Covered reference settings, axis or mask differ"
+                        )
+                    median = ref["median_counts"]
+                    if (
+                        median.shape != axis.shape
+                        or not np.isfinite(median[valid]).all()
+                    ):
+                        raise ValueError("Invalid covered reference median")
+                    metadata.update(
+                        covered_reference="covered_dark.npz",
+                        covered_source_segment=reference.parent.name,
+                        covered_utc_ns=int(ref["utc_ns"][0]),
+                    )
             recorder = stack.enter_context(
                 Recorder(output, axis, metadata, settings, valid_mask=valid)
             )
             if not replay:
                 with (output / "wavelength_nm_device.npy").open("xb") as original:
                     np.save(original, factory_axis, allow_pickle=False)
+            if covered:
+                recorder.covered_dark = collect_dark(
+                    device, axis, valid, output, stop_path, state
+                )
+                if recorder.covered_dark is None:
+                    state.update(
+                        state="stopped", message="Stopped before sky acquisition"
+                    )
+                    return 0
+                state["dark_corrected_preview"] = True
+            if reference:
+                shutil.copyfile(reference, output / "covered_dark.npz")
+                recorder.covered_dark = median
+                state["dark_corrected_preview"] = True
             spool = None
-            if args.spool:
+            paired_root = getattr(args, "paired_blocks", None)
+            if paired_root:
+                from .rolling import RollingSpool
+
+                if replay or not args.block_station:
+                    raise ValueError(
+                        "Paired blocks require two live stations on one host"
+                    )
+                if args.backend not in ("sim", args.block_station):
+                    raise ValueError("Block station must match the acquisition backend")
+                # A restarted worker has a new frame sequence and possibly a new boot clock.
+                # Preserve its whole segment instead of matching it against the previous clock.
+                if (paired_root / args.block_station).exists():
+                    args.spool = True
+                    state["block_archive"] = "Recovery segment: retaining full scratch"
+                else:
+                    spool = stack.enter_context(
+                        RollingSpool(
+                            paired_root,
+                            args.block_station,
+                            output,
+                            axis,
+                            metadata,
+                            valid,
+                            settings,
+                        )
+                    )
+                    state["block_archive"] = str(paired_root)
+                _write_json(
+                    output / "paired_blocks.json",
+                    {
+                        "folder": str(paired_root),
+                        "station": args.block_station,
+                        "mode": state["block_archive"],
+                    },
+                )
+            if args.spool and spool is None:
                 from .spool import NightSpool
 
                 spool = stack.enter_context(
@@ -452,11 +640,32 @@ def main(argv=None):
     )
     parser.add_argument("--integration-ms", type=float, default=50.0)
     parser.add_argument(
+        "--reuse-dark",
+        type=Path,
+        help="Use a matching original covered reference on resume",
+    )
+    parser.add_argument(
+        "--end-unix",
+        type=float,
+        help="Absolute storm end, UTC seconds since Unix epoch",
+    )
+    parser.add_argument(
+        "--covered-dark",
+        action="store_true",
+        help="Read 32 covered scans and wait for uncovered.confirmed in the run folder",
+    )
+    parser.add_argument(
         "--duration-s", type=float, help="Stop after this wall-clock duration"
     )
     parser.add_argument(
         "--stop-file", type=Path, help="Stop and flush when this sentinel exists"
     )
+    parser.add_argument(
+        "--paired-blocks",
+        type=Path,
+        help="New shared local paired-block session folder",
+    )
+    parser.add_argument("--block-station", choices=("maya", "usb650"))
     parser.add_argument(
         "--spool",
         action="store_true",

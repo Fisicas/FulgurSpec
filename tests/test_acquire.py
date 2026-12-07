@@ -181,3 +181,42 @@ def test_read_failure_reserves_sequence_and_reconnects(tmp_path, monkeypatch):
 def test_sntp_timestamp_era(utc_seconds):
     packet = _ntp_stamp(round(utc_seconds * 1e9))
     assert abs(_unix_seconds(packet, utc_seconds) - utc_seconds) < 1e-6
+
+def test_covered_reference_and_uncover_gate(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    run = tmp_path / "dark-test"
+    result = []
+    worker = threading.Thread(target=lambda: result.append(acquire.main([
+        "--backend", "sim", "--serial", "SIM-DARK", "--integration-ms", "10",
+        "--output", str(run), "--covered-dark", "--duration-s", "5.6",
+    ])), daemon=True)
+    worker.start()
+    try:
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            if (run / "covered_dark.npz").exists():
+                status = json.loads((run / "status.json").read_text())
+                if status["state"] == "awaiting uncover":
+                    break
+            time.sleep(0.05)
+        else:
+            pytest.fail("Recorder never reached the uncover gate")
+        assert status["frames"] == status["reads"] == 0
+        (run / "uncovered.confirmed").touch()
+        worker.join(15)
+        assert result == [0]
+        with np.load(run / "covered_dark.npz") as ref:
+            dark = ref["median_counts"]
+            assert len(ref["utc_ns"]) == len(ref["raw_counts"]) == 32
+            np.testing.assert_array_equal(np.median(ref["raw_counts"], axis=0), dark)
+        with h5py.File(next((run / "events").glob("*.h5"))) as event:
+            np.testing.assert_array_equal(event["covered_dark_counts"][:], dark)
+            np.testing.assert_allclose(event["raw_counts"][:] - event["background_counts"][:],
+                                       event["excess_counts"][:])
+        assert json.loads((run / "status.json").read_text())["dark_corrected_preview"]
+    finally:
+        if worker.is_alive() and run.exists():
+            (run / "stop.request").touch()
+            worker.join(5)

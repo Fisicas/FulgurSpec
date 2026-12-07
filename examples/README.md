@@ -8,7 +8,7 @@ The two records come from a previously selected bright daytime event. They exerc
 
 [Export script](../tools/export_example.py)
 
-The FulgurSpec social preview and Spectral Horizon icon use the equal-weight composite from the completed December 4 Maya record. [Storm composite and acquisition provenance](storm-composite-v01.md)
+The Spectral Horizon icon uses the December 4 Maya composite. The current social preview uses the [December 6 event-equal mean](maya-event-equal-mean-v01.md). [Storm composite and acquisition provenance](storm-composite-v01.md)
 
 ## Single-event one-second spectrum
 

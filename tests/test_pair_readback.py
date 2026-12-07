@@ -116,3 +116,87 @@ def test_refuse_partial_or_mismatched_source(independent_runs, tmp_path):
         f["valid_mask"][12] = not f["valid_mask"][12]
     with pytest.raises(ValueError, match="mask"):
         extract(a, b, tmp_path / "mismatched.h5")
+
+
+def test_compact_archive_union(independent_runs, tmp_path):
+    from fulgurspec.archive import create_archive
+    from zipfile import ZipFile
+
+    a, b = independent_runs
+    result = tmp_path / "compact.zip"
+    info = create_archive(a, b, result)
+    assert info["windows"] == 1 and (b / "scratch.h5").exists()
+    with ZipFile(result) as z:
+        assert not any(name.endswith("scratch.h5") for name in z.namelist())
+        assert "A/session.h5" in z.namelist() and "B/session.h5" in z.namelist()
+        with h5py.File(z.extract("whole_night_features.h5", tmp_path)) as summaries:
+            with h5py.File(b / "session.h5") as src:
+                assert summaries["B/features"].shape == (len(src["frames"]), 11)
+        assert verify_pair(a, b, z.extract("paired.h5", tmp_path)) == 1
+    with pytest.raises(FileExistsError):
+        create_archive(a, b, result)
+
+
+def test_queued_pair_waits_for_both_and_releases_only_after_verification(
+    independent_runs, tmp_path, monkeypatch
+):
+    from fulgurspec import finish_pair
+    from zipfile import ZipFile
+
+    a, b = independent_runs
+    output = tmp_path / "queued.zip"
+    phases = {a: "recording", b: "recording"}
+    monkeypatch.setattr(finish_pair, "state", lambda r: phases[r])
+
+    def stopped_in_sequence(_):
+        assert not output.exists() and all((r / "scratch.h5").exists() for r in (a, b))
+        phases[a if phases[a] == "recording" else b] = "stopped"
+
+    monkeypatch.setattr(finish_pair.time, "sleep", stopped_in_sequence)
+    assert "released both" in finish_pair.finish(a, b, output, release=True)
+    assert not (a / "scratch.h5").exists() and not (b / "scratch.h5").exists()
+    with ZipFile(output) as z:
+        assert z.testzip() is None
+        with h5py.File(z.extract("paired.h5", tmp_path)) as pair:
+            assert (
+                pair.attrs["source_verified"]
+                and "raw_counts" in pair["window_000001/B"]
+            )
+
+
+def test_queue_preserves_preexisting_scratch_and_archive_failure(
+    independent_runs, tmp_path, monkeypatch
+):
+    from fulgurspec import finish_pair
+
+    a, b = independent_runs
+    for r in (a, b):
+        with h5py.File(r / "scratch.h5") as h:
+            assert h["counts"].compression == "gzip" and h["counts"].fletcher32
+    with pytest.raises(ValueError, match="while both"):
+        finish_pair.finish(a, b, tmp_path / "old.zip", release=True)
+    phases = iter(["recording", "recording", "stopped", "stopped"])
+    monkeypatch.setattr(finish_pair, "state", lambda r: next(phases))
+
+    def disk_error(*args):
+        raise OSError("full")
+
+    monkeypatch.setattr(finish_pair, "create_archive", disk_error)
+    with pytest.raises(OSError, match="full"):
+        finish_pair.finish(a, b, tmp_path / "failed.zip", release=True)
+    assert all((r / "scratch.h5").exists() for r in (a, b))
+
+
+def test_queue_keeps_warning_windows(independent_runs, tmp_path, monkeypatch):
+    from fulgurspec import finish_pair
+
+    a, b = independent_runs
+    phases = iter(["recording", "recording", "stopped", "stopped"])
+    monkeypatch.setattr(finish_pair, "state", lambda r: next(phases))
+    monkeypatch.setattr(
+        finish_pair,
+        "create_archive",
+        lambda *args: {"windows": 1, "station_windows_with_warnings": 1},
+    )
+    assert "retained" in finish_pair.finish(a, b, tmp_path / "test.zip", release=True)
+    assert all((r / "scratch.h5").is_file() for r in (a, b))

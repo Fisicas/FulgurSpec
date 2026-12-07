@@ -24,9 +24,13 @@ from PIL import Image, ImageTk
 
 from . import DISPLAY_NAME
 from . import appearance
+from . import recovery
+from .storm_example import StormExample
 from .detector import Settings
 from .disk_usage import DiskTrend, sample_disk
 
+USB_VIEW = "USB650 range"
+USB_BOUNDS = (339.85617, 1025.03414)
 CHANNELS = {"Maya2000Pro": "maya", "USB650": "usb650"}
 STATION_ICON = (
     Path(__file__).resolve().parents[1]
@@ -51,6 +55,38 @@ class ActiveRun:
     stop_file: Path
     log: Path
     process: subprocess.Popen
+
+
+class StormRun:
+    """Reattachable run handle; control files live on the station system disk."""
+
+    def __init__(self, job):
+        self.job = job
+        self.config = recovery.read(job / "job.json")
+        self.stop_file = job / "stop"
+        self.log = job / "recovery.log"
+        self.process = self
+        self.directory = Path(self.config["volume"]["path"]) / self.config["name"]
+        self.available = True
+        self.wait_message = ""
+
+    def update(self):
+        base = recovery.resolve_path(self.config["volume"])
+        self.available = base is not None
+        try:
+            current = recovery.read(self.job / "current.json")
+        except FileNotFoundError:
+            current = {"name": self.config["name"]}
+        if base is not None:
+            self.directory = base / current["name"]
+        self.segment = current.get("index", 1)
+        try:
+            self.wait_message = recovery.read(self.job / "wait.json")["message"]
+        except FileNotFoundError:
+            self.wait_message = ""
+
+    def poll(self):
+        return 0 if (self.job / "finished").exists() else None
 
 
 def start_worker(base, channel, mode, serial, exposure, spool, metadata, options=None):
@@ -136,8 +172,19 @@ def start_worker(base, channel, mode, serial, exposure, spool, metadata, options
         command.extend(["--replay-file", str(fixture)])
     else:
         command.extend(["--serial", serial])
-    if spool:
+    if options.get("paired_blocks"):
+        command.extend(
+            [
+                "--paired-blocks",
+                str(options["paired_blocks"]),
+                "--block-station",
+                CHANNELS[channel],
+            ]
+        )
+    elif spool:
         command.append("--spool")
+    if options.get("covered_dark"):
+        command.append("--covered-dark")
     if detector_settings:
         settings_file = control / f"{name}.settings.json"
         with settings_file.open("x", encoding="utf-8") as handle:
@@ -153,6 +200,11 @@ def start_worker(base, channel, mode, serial, exposure, spool, metadata, options
         ]:
             if value:
                 command.extend([arg, value])
+    if options.get("recovery") and not replay:
+        job = recovery.arm(
+            base, name, channel, command[6:], float(options["storm_hours"])
+        )
+        return StormRun(job)
     with log.open("xb") as output:
         proc = subprocess.Popen(
             command,
@@ -180,6 +232,11 @@ class EventFile:
             self.wavelength = handle["wavelength_nm"][:]
             self.valid = handle["valid_mask"][:].astype(bool)
             self.background = handle["background_counts"][:]
+            self.dark = (
+                handle["covered_dark_counts"][:]
+                if "covered_dark_counts" in handle
+                else None
+            )
             self.frames = handle["frames"][:]
             self.peaks = [int(i) for i in handle["pulses"]["peak_index"]]
             self.n_background = int(handle.attrs.get("background_n", 0))
@@ -231,15 +288,25 @@ class ReviewPane(ttk.Frame):
             side="left", padx=5
         )
         ttk.Button(bar, text="Refresh events", command=self.refresh).pack(side="left")
+        self.archive_button = ttk.Button(
+            bar, text="Compact archive…", command=self.compact_archive
+        )
+        self.archive_button.pack(side="left", padx=5)
         self.path_label = ttk.Label(bar, text="Select a run or a saved event.")
         self.path_label.pack(side="left", padx=10)
-        self.region = tk.StringVar(value="Full spectrum")
+        self.region = tk.StringVar(value=USB_VIEW)
         region_select = ttk.Combobox(
             bar,
             textvariable=self.region,
             state="readonly",
             width=15,
-            values=["Full spectrum", "350–690 nm", "630–945 nm"],
+            values=[
+                USB_VIEW,
+                "Full spectrum",
+                "350–690 nm",
+                "630–945 nm",
+                "900 nm to limit",
+            ],
         )
         region_select.pack(side="right")
         region_select.bind("<<ComboboxSelected>>", lambda e: self.redraw())
@@ -303,6 +370,55 @@ class ReviewPane(ttk.Frame):
         self.excess_axis.set_xlabel("Wavelength (nm)")
         self.time_axis.set_xlabel("Elapsed host time (s)")
 
+    def compact_archive(self):
+        from .archive import create_archive
+
+        paths = []
+        for label in ("first", "second"):
+            run = filedialog.askdirectory(
+                parent=self,
+                title=f"Select the {label} closed station run (with scratch.h5)",
+            )
+            if not run:
+                return
+            paths.append(Path(run))
+        output = filedialog.asksaveasfilename(
+            parent=self,
+            title="Create a new paired archive",
+            defaultextension=".zip",
+            filetypes=[("Compact storm archive", "*.zip")],
+        )
+        if not output:
+            return
+        result = SimpleQueue()
+        self.archive_button.configure(text="Archiving…", state="disabled")
+
+        def build():
+            try:
+                info = create_archive(*paths, output)
+                result.put(
+                    (
+                        True,
+                        f"{info['windows']} paired windows verified. Station windows with coverage or timing warnings: {info['station_windows_with_warnings']}.\n{output}",
+                    )
+                )
+            except Exception as exc:
+                result.put((False, str(exc)))
+
+        def finish():
+            try:
+                ok, message = result.get_nowait()
+            except Empty:
+                self.after(250, finish)
+                return
+            self.archive_button.configure(text="Compact archive…", state="normal")
+            (messagebox.showinfo if ok else messagebox.showerror)(
+                "Compact archive", message, parent=self
+            )
+
+        Thread(target=build, name="paired archive").start()
+        self.after(250, finish)
+
     def choose_run(self):
         path = filedialog.askdirectory(parent=self, title="Open recording directory")
         if path:
@@ -310,11 +426,11 @@ class ReviewPane(ttk.Frame):
 
     def open_run(self, path):
         self.folder = path
+        self.event = None
+        self.files = []
+        self.listbox.delete(0, "end")
         self.refresh()
-        if self.files:
-            self.listbox.selection_set(0)
-            self.select_event()
-        else:
+        if not self.files:
             self.event = None
             self.current = -1
             for axis in (self.raw_axis, self.excess_axis, self.time_axis):
@@ -328,14 +444,20 @@ class ReviewPane(ttk.Frame):
     def refresh(self):
         if self.folder is None:
             return
-        self.files = completed_events(self.folder)
         self.path_label.configure(text=self.folder.name)
+        files = completed_events(self.folder)
+        if files == self.files:
+            return
+        self.files = files
         selected = self.event.path if self.event is not None else None
         self.listbox.delete(0, "end")
         for fil in self.files:
             self.listbox.insert("end", fil.stem)
         if selected in self.files:
             self.listbox.selection_set(self.files.index(selected))
+        elif self.files:
+            self.listbox.selection_set(0)
+            self.select_event()
 
     def choose_file(self):
         path = filedialog.askopenfilename(
@@ -347,6 +469,7 @@ class ReviewPane(ttk.Frame):
             self.folder = Path(path).parent
             self.refresh()
             if Path(path) in self.files:
+                self.listbox.selection_clear(0, "end")
                 self.listbox.selection_set(self.files.index(Path(path)))
             self.load(path)
 
@@ -369,6 +492,7 @@ class ReviewPane(ttk.Frame):
     def choose_index(self, index):
         if self.event is not None:
             self.slider.set(min(max(index, 0), len(self.event.frames) - 1))
+            self.slide(self.slider.get())
 
     def redraw(self):
         if self.current >= 0:
@@ -391,25 +515,38 @@ class ReviewPane(ttk.Frame):
     def draw_frame(self):
         event, idx = self.event, self.current
         raw, background, excess = self.frame_spectra
+        suffix = ""
+        if event.dark is not None:
+            raw, background = raw - event.dark, background - event.dark
+            suffix = " − covered dark"
         p = self.palette
         for axis in (self.raw_axis, self.excess_axis, self.time_axis):
             axis.clear()
         self.raw_axis.plot(
-            event.wavelength, raw, lw=0.9, color=p.text, label="Raw scan"
+            event.wavelength, raw, lw=0.9, color=p.text, label="Raw scan" + suffix
         )
         self.raw_axis.plot(
             event.wavelength,
             background,
             lw=0.9,
             color=p.secondary,
-            label=f"Pre-flash background ({event.n_background} scans)",
+            label=f"Pre-flash background ({event.n_background} scans)" + suffix,
         )
         self.raw_axis.legend(
             loc="upper right", fontsize=8, frameon=False, ncol=2, labelcolor=p.text
         )
         self.excess_axis.plot(event.wavelength, excess, lw=1, color=p.accent)
         self.excess_axis.axhline(0, color=p.muted, lw=0.6)
-        windows = {"350–690 nm": (350.0, 690.0), "630–945 nm": (630.0, 945.0)}
+        windows = {
+            USB_VIEW: USB_BOUNDS,
+            "350–690 nm": (350.0, 690.0),
+            "630–945 nm": (630.0, 945.0),
+        }
+        if np.any(event.valid & (event.wavelength > 900)):
+            windows["900 nm to limit"] = (
+                900.0,
+                float(event.wavelength[event.valid].max()),
+            )
         bounds = windows.get(
             self.region.get(), (event.wavelength[0], event.wavelength[-1])
         )
@@ -438,6 +575,12 @@ class ReviewPane(ttk.Frame):
             (821.8, "N I"),
             (844.6, "O I"),
             (868.2, "N I"),
+            (906.1, "N I"),
+            (926.6, "O I"),
+            (939.3, "N I"),
+            (986.2, "N I"),
+            (1011.3, "N I"),
+            (1053.9, "N I"),
         ]
         for wavelength, species in references:
             if bounds[0] <= wavelength <= bounds[1]:
@@ -505,8 +648,9 @@ class ReviewPane(ttk.Frame):
 
 
 class Console:
-    def __init__(self, root, *, appearance_path=None):
+    def __init__(self, root, *, appearance_path=None, monitor=None):
         self.root = root
+        self.monitor = monitor
         self.appearance_path = appearance_path or appearance.preference_path()
         self.appearance = tk.StringVar(
             master=root, value=appearance.read_preference(self.appearance_path)
@@ -573,6 +717,8 @@ class Console:
         self.review = ReviewPane(self.tabs, self.palette)
         self.tabs.add(record, text="   Record   ")
         self.tabs.add(self.review, text="   Review events   ")
+        self.storm_example = StormExample(self.tabs)
+        self.tabs.add(self.storm_example, text="   Storm example   ")
         record.columnconfigure(1, weight=1)
         record.rowconfigure(1, weight=1)
         common = ttk.Frame(record)
@@ -587,6 +733,18 @@ class Console:
         ttk.Label(common, text="Station").grid(row=0, column=3, padx=(12, 5))
         self.station = tk.StringVar()
         ttk.Entry(common, textvariable=self.station, width=18).grid(row=0, column=4)
+        self.archive_job = None
+        self.queue_button = ttk.Button(
+            common, text="Queue paired archive…", command=self.queue_pair
+        )
+        self.queue_button.grid(row=0, column=5, padx=(8, 0))
+
+        ttk.Button(
+            common,
+            text="Start paired blocks…",
+            command=self.start_paired,
+            state="disabled" if self.monitor else "normal",
+        ).grid(row=1, column=5, pady=3)
 
         left = ttk.Frame(record)
         left.grid(row=1, column=0, sticky="nsew", padx=(0, 14))
@@ -691,7 +849,37 @@ class Console:
         strip = ttk.Frame(plot)
         strip.grid(row=0, column=0, sticky="ew")
         ttk.Label(strip, text="Live spectrum", style="Strong.TLabel").pack(side="left")
+        ttk.Label(strip, text="Flash persistence").pack(side="left", padx=(18, 4))
+        self.persistence_path = self.appearance_path.with_name("trace_persistence.txt")
+        self.persistence = tk.StringVar(
+            value=appearance.read_persistence(self.persistence_path)
+        )
+        self.persistence_box = ttk.Combobox(
+            strip,
+            textvariable=self.persistence,
+            width=5,
+            state="readonly",
+            values=appearance.PERSISTENCE,
+        )
+        self.persistence_box.pack(side="left")
+        self.persistence_box.bind("<<ComboboxSelected>>", self.change_persistence)
+        self.live_region = tk.StringVar(value=USB_VIEW)
+        region = ttk.Combobox(
+            strip,
+            textvariable=self.live_region,
+            state="readonly",
+            width=14,
+            values=(USB_VIEW, "Full spectrum"),
+        )
+        region.pack(side="left", padx=8)
+        region.bind("<<ComboboxSelected>>", lambda _: self.draw_status())
+        self.traces = []
+        self.trace_source = None
+        self.flash_stamp = None
         self.selected = tk.StringVar(value=next(iter(CHANNELS)))
+        self.tabs.bind("<<NotebookTabChanged>>", self.follow_review)
+        self.next_review_check = 0.0
+        self.uncover_prompted = set()
         select = ttk.Combobox(
             strip,
             values=list(CHANNELS),
@@ -705,7 +893,7 @@ class Console:
         self.axis = fig.add_subplot()
         set_axis(self.axis, "Detector counts", self.palette)
         self.axis.set_xlabel("Wavelength (nm)")
-        self.axis.set_xlim(300, 1000)
+        self.axis.set_xlim(USB_BOUNDS)
         (self.live_line,) = self.axis.plot([], [], lw=0.9, color=self.palette.accent)
         self.live = FigureCanvasTkAgg(fig, master=plot)
         self.live.get_tk_widget().configure(background=self.palette.field)
@@ -720,7 +908,44 @@ class Console:
         self.space = ttk.Label(plot, text="Checking recording volume…", wraplength=600)
         self.space.grid(row=3, column=0, sticky="ew", pady=(5, 0))
         self.appearance.trace_add("write", self.appearance_changed)
+        if self.monitor:
+            self.root.title(f"{DISPLAY_NAME} | Read-only storm monitor")
+            self.tabs.tab(record, text="   Live monitor   ")
+            common.grid_remove()
+            left.grid_remove()
+            select.pack_forget()
+            self.review.open_run(self.monitor)
+        for job in [] if self.monitor else recovery.active_jobs():
+            storm = StormRun(job)
+            name = storm.config["channel"]
+            if name in self.channels:
+                self.runs[name] = storm
+                row = self.channels[name]
+                args = storm.config["args"]
+                notes = recovery.read(Path(args[args.index("--metadata") + 1]))
+                self.station.set(notes.get("station", ""))
+                row["optics"].set(notes.get("optics", ""))
+                row["mode"].set(
+                    "Simulation"
+                    if args[args.index("--backend") + 1] == "sim"
+                    else "Hardware"
+                )
+                row["serial"].set(args[args.index("--serial") + 1])
+                row["exposure"].set(args[args.index("--integration-ms") + 1])
+                row["spool"].set("--spool" in args)
+                self.base.set(storm.config["volume"]["path"])
+                self.selected.set(name)
+                self.configure_controls(name, True)
         self.poll()
+
+    def change_persistence(self, _=None):
+        self.draw_status()
+        try:
+            appearance.save_persistence(self.persistence_path, self.persistence.get())
+        except OSError as exc:
+            messagebox.showerror(
+                "Could not save trace preference", str(exc), parent=self.root
+            )
 
     def selected_palette(self):
         mode = self.appearance.get()
@@ -747,6 +972,8 @@ class Console:
         self.live.get_tk_widget().configure(background=palette.field)
         self.review.canvas.get_tk_widget().configure(background=palette.field)
         self.live.draw_idle()
+        if self.tabs.select() == str(self.storm_example):
+            self.storm_example.draw(palette)
         self.review.palette = palette
         self.review.redraw()
 
@@ -863,25 +1090,95 @@ class Console:
                     )
                 idx += 1
 
+        recover = tk.BooleanVar(value=row["options"].get("recovery", False))
+        hours = tk.StringVar(value=row["options"].get("storm_hours", "12"))
+        ttk.Checkbutton(
+            pane,
+            text="Recover this storm after interruption or Windows sign-in",
+            variable=recover,
+        ).grid(row=idx, column=0, columnspan=3, sticky="w")
+        idx += 1
+        ttk.Label(pane, text="End storm after (hours)").grid(
+            row=idx, column=0, sticky="w"
+        )
+        ttk.Entry(pane, textvariable=hours, width=10).grid(
+            row=idx, column=1, sticky="w"
+        )
+        idx += 1
+
         def apply_options():
             options = {k: v.get().strip() for k, v in values.items()}
             try:
                 Settings(**{k: float(options[k]) for k, _ in groups[0][1]})
+                if recover.get() and not 0 < float(hours.get()) <= 168:
+                    raise ValueError(
+                        "Storm duration must be above zero and at most 168 hours"
+                    )
             except ValueError as exc:
                 messagebox.showerror("Invalid settings", str(exc), parent=window)
                 return
-            row["options"] = options
+            row["options"] = dict(
+                options, recovery=recover.get(), storm_hours=hours.get()
+            )
             window.destroy()
 
         ttk.Button(pane, text="Apply", command=apply_options).grid(
             row=idx, column=1, sticky="e", pady=(12, 0)
         )
 
-    def start(self, name):
+    def start_paired(self):
+        if self.monitor:
+            return
+        if any(run.process.poll() is None for run in self.runs.values()):
+            messagebox.showinfo(
+                "Paired blocks", "Start a new pair when both stations are idle."
+            )
+            return
+        modes = {row["mode"].get() for row in self.channels.values()}
+        if len(modes) != 1 or "Recorded example" in modes:
+            messagebox.showerror(
+                "Paired blocks",
+                "Choose Hardware on both stations or Simulation on both.",
+            )
+            return
+        if not self.base.get().strip():
+            messagebox.showerror("Paired blocks", "Choose a recording folder.")
+            return
+        if not messagebox.askokcancel(
+            "Start paired recording",
+            "Record both stations and automatically release each verified block’s quiet scratch? "
+            "Both stations keep full spectra around either trigger. Use the individual Start "
+            "buttons to keep continuous scratch instead.",
+            parent=self.root,
+        ):
+            return
+        root = Path(self.base.get()).expanduser().resolve() / (
+            "paired_" + uuid.uuid4().hex
+        )
+        for name in CHANNELS:
+            if not self.start(name, paired_root=root):
+                break
+
+    def start(self, name, paired_root=None):
+        if self.monitor:
+            return
         row = self.channels[name]
         previous = self.runs.get(name)
         if previous is not None and previous.process.poll() is None:
             return
+        options = dict(row["options"])
+        if paired_root is not None:
+            options["paired_blocks"] = paired_root
+        if row["mode"].get() == "Hardware":
+            covered = messagebox.askyesnocancel(
+                "Covered detector reference",
+                f"Collect 32 covered scans on {name}?\n\nCover the optical input before choosing Yes. "
+                "Choose No to record the sky immediately, or Cancel to leave the recorder idle.",
+                parent=self.root,
+            )
+            if covered is None:
+                return
+            options["covered_dark"] = covered
         try:
             active = start_worker(
                 self.base.get(),
@@ -895,7 +1192,7 @@ class Console:
                     "optics": row["optics"].get().strip(),
                     "instrument_label": name,
                 },
-                row["options"],
+                options,
             )
         except (ValueError, OSError) as exc:
             messagebox.showerror("Cannot start recorder", str(exc), parent=self.root)
@@ -906,6 +1203,81 @@ class Console:
         self.configure_controls(name, True)
         self.draw_status()
         row["status"].configure(text="Starting recorder…")
+        return True
+
+    def queue_pair(self):
+        if self.monitor or self.archive_job is not None:
+            return
+        runs = [self.runs.get(name) for name in CHANNELS]
+        if any(r is None or r.process.poll() is not None for r in runs):
+            messagebox.showinfo(
+                "Paired archive",
+                "Start both stations in this console with scratch enabled, then queue their archive.",
+                parent=self.root,
+            )
+            return
+        paths = [r.directory.resolve() for r in runs]
+        if any(not (r / "scratch.h5").is_file() for r in paths):
+            messagebox.showinfo(
+                "Paired archive",
+                "Both stations must be writing full-frame scratch.",
+                parent=self.root,
+            )
+            return
+        output = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Archive destination after both stations stop",
+            defaultextension=".zip",
+            filetypes=[("Compact storm archive", "*.zip")],
+        )
+        if not output:
+            return
+        output = Path(output).resolve()
+        if output.exists() or any(output.is_relative_to(r) for r in paths):
+            messagebox.showerror(
+                "Paired archive",
+                "Choose a new ZIP outside both run directories.",
+                parent=self.root,
+            )
+            return
+        release = messagebox.askyesnocancel(
+            "Release scratch after verification?",
+            "Release both scratch files after a verified archive with zero coverage warnings? "
+            "Yes discards full spectra outside retained windows. No keeps both files for thunder or other follow-up. Cancel leaves the archive unqueued.",
+            default="no",
+            parent=self.root,
+        )
+        if release is None:
+            return
+        log = output.with_suffix(".archive.log")
+        command = [
+            sys.executable,
+            "-B",
+            "-X",
+            "utf8",
+            "-m",
+            "fulgurspec.finish_pair",
+            *map(str, paths),
+            str(output),
+        ]
+        if release:
+            command.append("--release-scratch")
+        try:
+            with log.open("xb") as handle:
+                child = subprocess.Popen(
+                    command,
+                    cwd=Path(__file__).resolve().parents[1],
+                    stdout=handle,
+                    stderr=subprocess.STDOUT,
+                    stdin=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    start_new_session=os.name != "nt",
+                )
+        except OSError as exc:
+            messagebox.showerror("Cannot queue archive", str(exc), parent=self.root)
+            return
+        self.archive_job = (child, log, output)
+        self.queue_button.configure(text="Paired archive queued", state="disabled")
 
     def stop(self, name):
         run = self.runs.get(name)
@@ -918,6 +1290,19 @@ class Console:
             self.channels[name]["stop"].configure(state="disabled")
             self.channels[name]["status"].configure(text="Finishing the active event…")
 
+    def follow_review(self, _=None):
+        if self.tabs.select() == str(self.storm_example):
+            if self.storm_example.data is None or self.storm_example.palette != self.palette:
+                self.storm_example.draw(self.palette)
+            return
+        if self.tabs.select() != str(self.review):
+            return
+        if self.review.folder is None and self.runs:
+            run = self.runs.get(self.selected.get()) or next(iter(self.runs.values()))
+            self.review.open_run(run.directory)
+        else:
+            self.review.refresh()
+
     def open_channel(self, name):
         run = self.runs.get(name)
         if run is not None:
@@ -928,22 +1313,85 @@ class Console:
         name = self.selected.get()
         data = self.last_status.get(name, {})
         token = (
+            self.live_region.get(),
+            self.persistence.get(),
             name,
             data.get("state"),
             data.get("frames"),
             data.get("events"),
             data.get("dropped"),
         )
-        if token == self.displayed:
+        source = (name, getattr(self.runs.get(name), "directory", None))
+        if self.trace_source != source:
+            for _, line in self.traces:
+                line.remove()
+            self.traces.clear()
+            self.trace_source = source
+            self.displayed = None
+            self.flash_stamp = None
+        seconds = (
+            0
+            if self.persistence.get() == "Off"
+            else int(self.persistence.get().split()[0])
+        )
+        now = time.perf_counter()
+        fresh = token != self.displayed
+        had_traces = bool(self.traces)
+        for stamp, line in self.traces[:]:
+            age = max(0, now - stamp)
+            if age >= seconds:
+                line.remove()
+                self.traces.remove((stamp, line))
+            else:
+                line.set_color(self.palette.secondary)
+                line.set_alpha(0.38 * (1 - age / seconds))
+        if not fresh and not had_traces:
             return
         self.displayed = token
         x = data.get("wavelength_nm", [])
         y = data.get("counts", [])
         if x is not None and y is not None and len(x) == len(y) and len(x):
+            if seconds and fresh:
+                flash = data.get("flash_preview")
+                if flash and flash["mono_ns"] != self.flash_stamp:
+                    self.flash_stamp = flash["mono_ns"]
+                    stamp = flash.get("display_ns", self.flash_stamp) / 1e9
+                    if 0 <= now - stamp < seconds:
+                        (line,) = self.axis.plot(
+                            x,
+                            flash["counts"],
+                            lw=1,
+                            color=self.palette.secondary,
+                            alpha=0.38,
+                            zorder=1,
+                        )
+                        self.traces.append((stamp, line))
+            self.axis.set_ylabel(
+                "Counts − covered dark"
+                if data.get("dark_corrected_preview")
+                else "Detector counts"
+            )
             self.live_line.set_data(x, y)
-            self.axis.set_xlim(min(x), max(x))
-            self.axis.relim()
+            self.live_line.set_visible(not seconds)
+            self.axis.set_xlim(
+                USB_BOUNDS if self.live_region.get() == USB_VIEW else (min(x), max(x))
+            )
+            self.axis.relim(visible_only=True)
             self.axis.autoscale_view(scalex=False, scaley=True)
+            if self.live_region.get() == USB_VIEW:
+                visible = (np.asarray(x) >= USB_BOUNDS[0]) & (
+                    np.asarray(x) <= USB_BOUNDS[1]
+                )
+                if visible.any() and (not seconds or self.traces):
+                    ys = [
+                        np.asarray(line.get_ydata(), dtype=float)[visible]
+                        for line in [self.live_line, *(line for _, line in self.traces)]
+                        if line.get_visible() and len(line.get_ydata()) == len(x)
+                    ]
+                    if np.isfinite(ys).any():
+                        lo, hi = np.nanmin(ys), np.nanmax(ys)
+                        pad = max(1, (hi - lo) * 0.06)
+                        self.axis.set_ylim(lo - pad, hi + pad, auto=True)
         else:
             self.live_line.set_data([], [])
         self.live.draw_idle()
@@ -954,6 +1402,8 @@ class Console:
             detector = data.get("trigger_state", "")
             reason = data.get("reason", "")
             flags = [str(x) for x in (detector, reason) if x]
+            if data.get("block_archive"):
+                flags.append(data.get("block_progress") or str(data["block_archive"]))
             if data.get("saturated"):
                 flags.append("saturated")
             peak = data.get("peak_counts")
@@ -1028,21 +1478,94 @@ class Console:
 
     def poll(self):
         now = time.monotonic()
+        if self.archive_job is not None:
+            child, log, output = self.archive_job
+            if child.poll() is not None:
+                self.archive_job = None
+                self.queue_button.configure(
+                    text="Queue paired archive…", state="normal"
+                )
+                try:
+                    tail = log.read_text(
+                        encoding="utf-8", errors="replace"
+                    ).splitlines()[-1]
+                except (OSError, IndexError):
+                    tail = "See archive log."
+                (messagebox.showerror if child.returncode else messagebox.showinfo)(
+                    "Paired archive", f"{tail}\n{output}\nLog: {log}", parent=self.root
+                )
         if self.appearance.get() == "System" and now >= self.next_appearance_check:
             self.refresh_appearance()
             self.next_appearance_check = now + 2
         self.clock.configure(text=datetime.now(timezone.utc).strftime("%H:%M:%S UTC"))
+        if self.monitor:
+            try:
+                status_file = self.monitor / "status.json"
+                data = recovery.read(status_file)
+                name = data.get("serial") or self.monitor.name
+                self.selected.set(name)
+                self.last_status[name] = data
+                status = data.get("state", "")
+                age = time.time() - status_file.stat().st_mtime
+                if status == "recording" and age > 5:
+                    status = f"last recorder update {age:.0f} s ago"
+                self.space.configure(text=f"{name}  •  {status}  •  {self.monitor}")
+                self.draw_status()
+            except (OSError, ValueError) as exc:
+                self.space.configure(text=f"Waiting for station status  •  {exc}")
+            if now >= self.next_review_check:
+                self.follow_review()
+                self.next_review_check = now + 2
+            self.after_id = self.root.after(500, self.poll)
+            return
         for name, run in self.runs.items():
             row = self.channels[name]
+            if isinstance(run, StormRun):
+                old = run.directory
+                run.update()
+                if old != run.directory:
+                    self.last_status.pop(name, None)
+                    if self.review.folder == old:
+                        self.review.open_run(run.directory)
             code = run.process.poll()
             try:
+                if isinstance(run, StormRun) and not run.available:
+                    raise FileNotFoundError
                 status = json.loads(
                     (run.directory / "status.json").read_text(encoding="utf-8")
                 )
             except (OSError, ValueError):
                 status = self.last_status.get(name, {})
             self.last_status[name] = status
-            if run.directory.is_dir():
+            if (
+                status.get("state") == "awaiting uncover"
+                and code is None
+                and (
+                    not isinstance(run, StormRun)
+                    or (run.available and not run.wait_message)
+                )
+                and run.directory not in self.uncover_prompted
+                and not run.stop_file.exists()
+            ):
+                self.uncover_prompted.add(run.directory)
+                ready = messagebox.askokcancel(
+                    "Covered reference saved",
+                    f"Uncover the {name} optical input, then choose OK to start sky recording. "
+                    "Cancel ends this run.",
+                    parent=self.root,
+                )
+                try:
+                    (
+                        run.directory / "uncovered.confirmed"
+                        if ready
+                        else run.stop_file
+                    ).touch()
+                except OSError as exc:
+                    self.uncover_prompted.discard(run.directory)
+                    messagebox.showerror("Recorder control", str(exc), parent=self.root)
+            if isinstance(run, StormRun) and not run.available:
+                row["inspect"].configure(state="disabled")
+            elif run.directory.is_dir():
                 row["inspect"].configure(state="normal")
             if code is not None:
                 self.configure_controls(name, False)
@@ -1070,8 +1593,56 @@ class Console:
                 row["status"].configure(
                     text=f"{state.capitalize()}  •  {status.get('frames', 0):,} frames  •  {status.get('events', 0)} events"
                 )
+            if isinstance(run, StormRun) and code is None:
+                if (
+                    run.available
+                    and not run.wait_message
+                    and not run.stop_file.exists()
+                    and status
+                ):
+                    end = (
+                        datetime.fromtimestamp(run.config["deadline"])
+                        .astimezone()
+                        .strftime("%H:%M %Z")
+                    )
+                    row["status"].configure(
+                        text=f"{row['status']['text']}\nSegment {run.segment}  •  ends {end}"
+                    )
+                if (
+                    not run.available
+                    or run.wait_message
+                    or run.stop_file.exists()
+                    or not status
+                ):
+                    row["status"].configure(
+                        text="Finishing storm…"
+                        if run.stop_file.exists()
+                        else run.wait_message
+                        or (
+                            "Starting storm…"
+                            if run.available
+                            else "Waiting for recording volume"
+                        )
+                    )
+                if (
+                    run.available
+                    and "Uncover" in run.wait_message
+                    and not (run.job / "sky-ready").exists()
+                    and not run.stop_file.exists()
+                ):
+                    if messagebox.askokcancel(
+                        "Interrupted covered calibration",
+                        f"Uncover {name}, then confirm to resume. Cancel ends the storm.",
+                        parent=self.root,
+                    ):
+                        (run.job / "sky-ready").touch()
+                    else:
+                        run.stop_file.touch()
         self.draw_status()
         self.update_disk()
+        if now >= self.next_review_check:
+            self.follow_review()
+            self.next_review_check = now + 2
         if self.closing and all(
             r.process.poll() is not None for r in self.runs.values()
         ):
@@ -1081,6 +1652,15 @@ class Console:
 
     def close(self):
         active = [n for n, r in self.runs.items() if r.process.poll() is None]
+        if active and all(isinstance(self.runs[n], StormRun) for n in active):
+            if messagebox.askyesno(
+                "Close display?",
+                "Close the display and keep the armed storm recording?",
+                parent=self.root,
+            ):
+                self.root.after_cancel(self.after_id)
+                self.root.destroy()
+            return
         if active:
             if not self.closing and messagebox.askyesno(
                 "Stop and close?",
@@ -1097,14 +1677,35 @@ class Console:
             self.root.destroy()
 
 
-def main():
+def review_only(directory):
+    root = tk.Tk(className=DISPLAY_NAME)
+    root.title("FulgurSpec | Saved events")
+    root.geometry("1150x760")
+    pref = appearance.read_preference(appearance.preference_path())
+    palette = {"Light": appearance.LIGHT, "Dark": appearance.DARK}.get(
+        pref
+    ) or appearance.system_palette(root)
+    appearance.apply_widgets(root, palette)
+    pane = ReviewPane(root, palette)
+    pane.pack(fill="both", expand=True)
+    pane.open_run(directory)
+
+    def refresh():
+        pane.refresh()
+        root.after(2000, refresh)
+
+    root.after(2000, refresh)
+    root.mainloop()
+
+
+def main(*, monitor=None):
     if sys.platform == "win32":
         # Give the station its own taskbar identity when launched through Python.
         from ctypes import windll
 
         windll.shell32.SetCurrentProcessExplicitAppUserModelID("FulgurSpec.Station")
     root = tk.Tk(className=DISPLAY_NAME)
-    Console(root)
+    Console(root, monitor=monitor)
     root.mainloop()
 
 

@@ -95,7 +95,9 @@ class FieldConsoleTests(unittest.TestCase):
                 )
                 self.assertEqual(state["events"], 1)
                 self.assertEqual(state["frames"], 180)
-                console.open_channel(name)
+                console.tabs.select(console.review)
+                root.update()
+                self.assertEqual(console.review.folder, run.directory)
                 stored = EventFile(completed_events(run.directory)[0])
                 self.assertIn(console.review.current, stored.peaks)
                 native, background, excess = stored.spectra(stored.peaks[0])
@@ -243,3 +245,50 @@ class DiskStatusTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_live_persistence_fades_and_clears_between_stations(tmp_path):
+    try:
+        root = tk.Tk()
+    except tk.TclError as exc:
+        import pytest
+
+        pytest.skip(str(exc))
+    root.withdraw()
+    console = Console(root, appearance_path=tmp_path / "appearance.txt")
+    try:
+        from time import perf_counter_ns
+
+        stamp = perf_counter_ns()
+        name = console.selected.get()
+        console.persistence.set("10 s")
+        console.change_persistence()
+        assert appearance.read_persistence(console.persistence_path) == "10 s"
+        console.last_status[name] = dict(
+            frames=19,
+            counts=[1, 2, 1],
+            wavelength_nm=[740, 777, 844],
+            preview_mono_ns=stamp,
+            flash_preview=dict(mono_ns=stamp - 800_000_000, counts=[1, 99, 2]),
+        )
+        console.draw_status()
+        assert len(console.traces) == 1
+        assert max(console.traces[-1][1].get_ydata()) == 99
+        assert not console.live_line.get_visible()
+        assert console.axis.get_xlim() == (339.85617, 1025.03414)
+        console.last_status[name].update(frames=20, counts=[900, 900, 900])
+        assert console.review.region.get() == "USB650 range"
+        console.draw_status()
+        assert len(console.traces) == 1
+        console.persistence.set("Off")
+        console.draw_status()
+        assert not console.traces and len(console.axis.lines) == 1
+        assert console.live_line.get_visible()
+        console.persistence.set("1 s")
+        console.selected.set("USB650")
+        console.draw_status()
+        assert len(console.live_line.get_xdata()) == 0
+    finally:
+        root.after_cancel(console.after_id)
+        root.update_idletasks()
+        root.destroy()

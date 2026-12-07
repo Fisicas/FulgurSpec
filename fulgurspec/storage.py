@@ -121,6 +121,7 @@ class Recorder:
         self, directory, wavelengths_nm, metadata, settings=None, *, valid_mask=None
     ):
         self.directory = Path(directory)
+        self.covered_dark = None
         self.settings = settings if settings is not None else Settings()
         wl = np.array(wavelengths_nm, dtype=float, copy=True)
         mask = (
@@ -210,6 +211,8 @@ class Recorder:
             background_method="per-pixel median of accepted frames before first trigger; frozen through post-roll",
             pulse_definition="contiguous triggered frames; split at a sampled valley below configured fraction of both peaks",
         )
+        if self.covered_dark is not None:
+            h.create_dataset("covered_dark_counts", data=self.covered_dark)
         h.create_dataset("background_counts", data=self._event_bg)
         h.create_dataset(
             "background_raw_counts",

@@ -19,7 +19,15 @@ STAMP = np.dtype(
 
 
 class NightSpool:
-    def __init__(self, directory, wavelengths_nm, metadata, *, valid_mask=None):
+    def __init__(
+        self,
+        directory,
+        wavelengths_nm,
+        metadata,
+        *,
+        valid_mask=None,
+        filename="scratch.h5",
+    ):
         axis = np.asarray(wavelengths_nm)
         if (
             axis.ndim != 1
@@ -40,7 +48,7 @@ class NightSpool:
             raise ValueError(
                 "Scratch axis and quality mask must have one entry per pixel"
             )
-        self.path = Path(directory) / "scratch.h5"
+        self.path = Path(directory) / filename
         self.file = h5py.File(self.path, "x")
         try:
             self.file.attrs.update(
@@ -72,6 +80,10 @@ class NightSpool:
                 maxshape=(None, self.pixels),
                 chunks=(16, self.pixels),
                 dtype=counts.dtype,
+                compression="gzip",
+                compression_opts=1,
+                shuffle=True,
+                fletcher32=True,
             )
         if not np.can_cast(counts.dtype, self.raw.dtype, casting="safe"):
             raise ValueError("Detector dtype changed during scratch acquisition")
