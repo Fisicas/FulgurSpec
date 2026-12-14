@@ -297,7 +297,7 @@ def _usb650(stack, serial, integration_us):
     raise RuntimeError(f"Could not find USB650 serial {serial} using libusb")
 
 
-def _sim(serial, integration_us):
+def _sim(serial, integration_us, meteor=False):
     if integration_us <= 0:
         raise ValueError("Integration must be positive")
     axis = np.linspace(340.0, 1000.0, 2048)
@@ -311,6 +311,15 @@ def _sim(serial, integration_us):
         (844.6, 0.72),
         (868.2, 0.36),
     ]
+    if meteor:
+        strengths = [
+            (516.73, 0.4),
+            (517.27, 0.6),
+            (518.36, 1.0),
+            (589.00, 0.7),
+            (589.59, 0.5),
+            (526.95, 0.4),
+        ]
     emission = sum(
         strength * np.exp(-0.5 * ((axis - center) / 0.82) ** 2)
         for center, strength in strengths
@@ -324,6 +333,8 @@ def _sim(serial, integration_us):
         background = 120 + 10 * np.sin(axis / 165) + 0.05 * elapsed
         amplitude = 650 * np.exp(-0.5 * ((phase - 5) / 0.05) ** 2)
         amplitude += 450 * np.exp(-0.5 * ((phase - 5.55) / 0.07) ** 2)
+        if meteor:
+            amplitude = 160 * np.exp(-0.5 * ((phase - 6) / 0.24) ** 2)
         return rng.poisson(background + amplitude * emission).astype(np.float64)
 
     return Device(
@@ -343,12 +354,12 @@ def _sim(serial, integration_us):
 
 
 @contextmanager
-def open_device(backend, serial, integration_us):
+def open_device(backend, serial, integration_us, *, meteor=False):
     if not serial or not serial.strip():
         raise ValueError("A serial number is required")
     with ExitStack() as stack:
         if backend == "sim":
-            yield _sim(serial, integration_us)
+            yield _sim(serial, integration_us, meteor)
             return
         if backend not in {"maya", "usb650"}:
             raise ValueError(f"Unknown backend {backend}")

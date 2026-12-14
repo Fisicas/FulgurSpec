@@ -29,6 +29,7 @@ from .storm_example import StormExample
 from .detector import Settings
 from .disk_usage import DiskTrend, sample_disk
 
+METEOR_AIM = "Bare fiber, approx. 85 deg elevation"
 USB_VIEW = "USB650 range"
 USB_BOUNDS = (339.85617, 1025.03414)
 CHANNELS = {"Maya2000Pro": "maya", "USB650": "usb650"}
@@ -121,7 +122,35 @@ def start_worker(base, channel, mode, serial, exposure, spool, metadata, options
         )
         if k in options
     }
-    Settings(**detector_settings)
+    profile = options.get("profile", "lightning")
+    meteor = profile == "meteor"
+    if meteor:
+        if options.get("paired_blocks"):
+            raise ValueError(
+                "Use the individual Start buttons for full meteor scratch."
+            )
+        spool = True
+        detector_settings["metal_sigma"] = float(options.get("metal_sigma", 8))
+        if not 0 < float(options.get("storm_hours", 12)) <= 168:
+            raise ValueError("Choose a recording length of up to 168 hours.")
+    preset = Settings.preset(profile, **detector_settings)
+    if (
+        meteor
+        and not replay
+        and exposure * preset.min_background_frames >= 1000 * preset.background_s
+    ):
+        raise ValueError("Increase the background interval to fit at least 12 scans.")
+    if meteor and not replay and os.name == "nt":
+        import ctypes
+
+        volume = Path(base).resolve().anchor
+        fs = ctypes.create_unicode_buffer(64)
+        if ctypes.windll.kernel32.GetVolumeInformationW(
+            volume, None, 0, None, None, None, fs, len(fs)
+        ) and fs.value.upper() in ("FAT", "FAT32"):
+            raise ValueError(
+                "Choose exFAT or NTFS for overnight scratch. FAT32 limits files to 4 GiB."
+            )
     mask = options.get("pixel_mask", "").strip()
     if mask and not Path(mask).is_file():
         raise ValueError("The pixel mask file could not be found.")
@@ -161,6 +190,12 @@ def start_worker(base, channel, mode, serial, exposure, spool, metadata, options
         "--stop-file",
         str(stop_file),
     ]
+    if meteor:
+        command.extend(["--profile", "meteor"])
+        if not options.get("recovery") and not replay:
+            command.extend(
+                ["--duration-s", str(float(options.get("storm_hours", 12)) * 3600)]
+            )
     if replay:
         fixture = (
             Path(__file__).resolve().parents[1]
@@ -622,6 +657,8 @@ class ReviewPane(ttk.Frame):
             flags += "   •   acquisition gap"
         if row["wall_step"]:
             flags += "   •   UTC clock step"
+        if row["triggered"]:
+            flags += "   •   " + row["reason"].decode("ascii", "replace")
         self.detail.configure(
             text=f"{utc_string(row['utc_ns'])}   •   Frame {idx + 1} of {len(event.frames)}   •   "
             f"{row['exposure_us'] / 1000:g} ms   •   {len(event.peaks)} pulse group(s){flags}"
@@ -697,9 +734,9 @@ class Console:
             style="Title.TLabel",
             padding=(0, 0, 4, 0),
         ).pack(side="left")
-        ttk.Label(
-            header, text="Atmospheric lightning spectroscopy", style="Muted.TLabel"
-        ).pack(side="left", padx=15)
+        ttk.Label(header, text="Atmospheric spectroscopy", style="Muted.TLabel").pack(
+            side="left", padx=15
+        )
         self.clock = ttk.Label(header, style="Clock.TLabel")
         self.clock.pack(side="right")
         self.appearance_box = ttk.Combobox(
@@ -739,12 +776,26 @@ class Console:
         )
         self.queue_button.grid(row=0, column=5, padx=(8, 0))
 
-        ttk.Button(
+        self.profile = tk.StringVar(value="Lightning")
+        self.profile_box = ttk.Combobox(
+            common,
+            values=["Lightning", "Meteor"],
+            state="readonly",
+            textvariable=self.profile,
+            width=13,
+        )
+        ttk.Label(common, text="Detection mode").grid(row=1, column=0, sticky="w")
+        self.profile_box.grid(row=1, column=1, sticky="w", padx=8)
+        self.profile_box.bind("<<ComboboxSelected>>", self.apply_profile)
+        self.profile_note = ttk.Label(common, text="", style="Muted.TLabel")
+        self.profile_note.grid(row=1, column=2, columnspan=3, sticky="w")
+        self.paired_button = ttk.Button(
             common,
             text="Start paired blocks…",
             command=self.start_paired,
             state="disabled" if self.monitor else "normal",
-        ).grid(row=1, column=5, pady=3)
+        )
+        self.paired_button.grid(row=1, column=5, pady=3)
 
         left = ttk.Frame(record)
         left.grid(row=1, column=0, sticky="nsew", padx=(0, 14))
@@ -923,6 +974,12 @@ class Console:
                 row = self.channels[name]
                 args = storm.config["args"]
                 notes = recovery.read(Path(args[args.index("--metadata") + 1]))
+                if (
+                    "--profile" in args
+                    and args[args.index("--profile") + 1] == "meteor"
+                ):
+                    self.profile.set("Meteor")
+                    self.apply_profile()
                 self.station.set(notes.get("station", ""))
                 row["optics"].set(notes.get("optics", ""))
                 row["mode"].set(
@@ -989,6 +1046,52 @@ class Console:
                 parent=self.root,
             )
 
+    def apply_profile(self, _=None):
+        meteor = self.profile.get() == "Meteor"
+        defaults = Settings.preset(self.profile.get().lower())
+        self.profile_note.configure(
+            text="Full scratch · individual Start" if meteor else ""
+        )
+        self.paired_button.configure(
+            state="disabled" if meteor or self.monitor else "normal"
+        )
+        for name, row in self.channels.items():
+            if name in self.runs and self.runs[name].process.poll() is None:
+                continue
+            options = row["options"]
+            for key in (
+                "background_s",
+                "pre_s",
+                "post_s",
+                "pair_sigma",
+                "oxygen_sigma",
+                "broadband_sigma",
+                "metal_sigma",
+            ):
+                options[key] = str(getattr(defaults, key))
+            options["profile"] = defaults.profile
+            if meteor:
+                row["spool"].set(True)
+                options["storm_hours"] = "12"
+                if "ntp_server" not in options:
+                    options["ntp_server"] = "time.windows.com"
+                if not row["optics"].get():
+                    row["optics"].set(METEOR_AIM)
+            else:
+                if options.get("ntp_server") == "time.windows.com":
+                    options.pop("ntp_server")
+                if row["optics"].get() == METEOR_AIM:
+                    row["optics"].set("")
+            row.pop("before_replay", None)
+            row["exposure"].set("100" if meteor else "50")
+            row["scratch"].configure(
+                state="disabled" if meteor else "normal",
+                text="Keep all meteor frames"
+                if meteor
+                else "Keep scratch copy for paired events",
+            )
+            self.mode_changed(name)
+
     def mode_changed(self, name):
         row = self.channels[name]
         mode = row["mode"].get()
@@ -997,7 +1100,10 @@ class Console:
             state="disabled" if mode == "Recorded example" else "normal"
         )
         if mode == "Recorded example":
+            row.setdefault("before_replay", row["exposure"].get())
             row["exposure"].set("50")
+        elif "before_replay" in row:
+            row["exposure"].set(row.pop("before_replay"))
         row["start"].configure(text="Replay" if mode == "Recorded example" else "Start")
         row["status"].configure(
             text={
@@ -1016,7 +1122,11 @@ class Console:
             if index == 2 and row["mode"].get() == "Recorded example":
                 state = "disabled"
             widget.configure(state="disabled" if running else state)
-        row["scratch"].configure(state="disabled" if running else "normal")
+        active = running or any(r.process.poll() is None for r in self.runs.values())
+        self.profile_box.configure(state="disabled" if active else "readonly")
+        row["scratch"].configure(
+            state="disabled" if running or self.profile.get() == "Meteor" else "normal"
+        )
         row["setup"].configure(state="disabled" if running else "normal")
         row["start"].configure(state="disabled" if running else "normal")
         row["stop"].configure(state="normal" if running else "disabled")
@@ -1061,6 +1171,9 @@ class Console:
             ),
             ("Detector mask", [("pixel_mask", "Valid-pixel mask (.npy)")]),
         ]
+        meteor = row["options"].get("profile") == "meteor"
+        if meteor:
+            groups[0][1].append(("metal_sigma", "Mg or Na threshold (robust σ)"))
         idx = 0
         for heading, fields in groups:
             ttk.Label(pane, text=heading, style="Strong.TLabel").grid(
@@ -1098,9 +1211,12 @@ class Console:
             variable=recover,
         ).grid(row=idx, column=0, columnspan=3, sticky="w")
         idx += 1
-        ttk.Label(pane, text="End storm after (hours)").grid(
-            row=idx, column=0, sticky="w"
-        )
+        ttk.Label(
+            pane,
+            text="End recording after (hours)"
+            if meteor
+            else "If recovering, end after (hours)",
+        ).grid(row=idx, column=0, sticky="w")
         ttk.Entry(pane, textvariable=hours, width=10).grid(
             row=idx, column=1, sticky="w"
         )
@@ -1110,7 +1226,7 @@ class Console:
             options = {k: v.get().strip() for k, v in values.items()}
             try:
                 Settings(**{k: float(options[k]) for k, _ in groups[0][1]})
-                if recover.get() and not 0 < float(hours.get()) <= 168:
+                if (meteor or recover.get()) and not 0 < float(hours.get()) <= 168:
                     raise ValueError(
                         "Storm duration must be above zero and at most 168 hours"
                     )
@@ -1118,7 +1234,10 @@ class Console:
                 messagebox.showerror("Invalid settings", str(exc), parent=window)
                 return
             row["options"] = dict(
-                options, recovery=recover.get(), storm_hours=hours.get()
+                options,
+                profile=self.profile.get().lower(),
+                recovery=recover.get(),
+                storm_hours=hours.get(),
             )
             window.destroy()
 
@@ -1127,7 +1246,7 @@ class Console:
         )
 
     def start_paired(self):
-        if self.monitor:
+        if self.monitor or self.profile.get() == "Meteor":
             return
         if any(run.process.poll() is None for run in self.runs.values()):
             messagebox.showinfo(
@@ -1240,12 +1359,16 @@ class Console:
                 parent=self.root,
             )
             return
-        release = messagebox.askyesnocancel(
-            "Release scratch after verification?",
-            "Release both scratch files after a verified archive with zero coverage warnings? "
-            "Yes discards full spectra outside retained windows. No keeps both files for thunder or other follow-up. Cancel leaves the archive unqueued.",
-            default="no",
-            parent=self.root,
+        release = (
+            False
+            if self.profile.get() == "Meteor"
+            else messagebox.askyesnocancel(
+                "Release scratch after verification?",
+                "Release both scratch files after a verified archive with zero coverage warnings? "
+                "Yes discards full spectra outside retained windows. No keeps both files for thunder or other follow-up. Cancel leaves the archive unqueued.",
+                default="no",
+                parent=self.root,
+            )
         )
         if release is None:
             return
@@ -1292,7 +1415,10 @@ class Console:
 
     def follow_review(self, _=None):
         if self.tabs.select() == str(self.storm_example):
-            if self.storm_example.data is None or self.storm_example.palette != self.palette:
+            if (
+                self.storm_example.data is None
+                or self.storm_example.palette != self.palette
+            ):
                 self.storm_example.draw(self.palette)
             return
         if self.tabs.select() != str(self.review):
@@ -1698,14 +1824,17 @@ def review_only(directory):
     root.mainloop()
 
 
-def main(*, monitor=None):
+def main(*, monitor=None, meteor=False):
     if sys.platform == "win32":
         # Give the station its own taskbar identity when launched through Python.
         from ctypes import windll
 
         windll.shell32.SetCurrentProcessExplicitAppUserModelID("FulgurSpec.Station")
     root = tk.Tk(className=DISPLAY_NAME)
-    Console(root, monitor=monitor)
+    console = Console(root, monitor=monitor)
+    if meteor and not console.runs:
+        console.profile.set("Meteor")
+        console.apply_profile()
     root.mainloop()
 
 

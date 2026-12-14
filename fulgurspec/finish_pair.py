@@ -83,6 +83,11 @@ def finish(run_a, run_b, output, *, release=False, interval=3):
         h5py.File(runs[1] / "session.h5", "r") as b,
     ):
         metas = [json.loads(f.attrs["metadata_json"]) for f in (a, b)]
+        if any(
+            json.loads(f.attrs.get("settings_json", "{}")).get("profile") == "meteor"
+            for f in (a, b)
+        ):
+            release = False
         frames = [f["frames"] for f in (a, b)]
         if any(not len(t) for t in frames) or max(
             int(t[0]["utc_ns"]) for t in frames

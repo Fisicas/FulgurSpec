@@ -11,7 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import h5py
 import numpy as np
 
-from .detector import BANDS_NM, LINES_NM, Detector, Settings
+from .detector import BANDS_NM, Detector, Settings
 from .pair import extract
 
 
@@ -30,14 +30,15 @@ def _summarize(run, dest):
         n = len(src["frames"])
         dest.attrs.update(
             run=run.name,
-            line_centers_nm=LINES_NM,
+            line_centers_nm=detector.lines,
+            line_components_nm_json=json.dumps(detector.components),
             bands_nm=BANDS_NM,
             units="driver counts per scan",
             row_index="same row as retained session.h5 frames",
         )
         data = dest.create_dataset(
             "features",
-            (n, len(LINES_NM) + len(BANDS_NM)),
+            (n, len(detector.lines) + len(BANDS_NM)),
             dtype="f4",
             chunks=True,
             compression="gzip",

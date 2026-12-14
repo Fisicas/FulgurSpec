@@ -421,7 +421,25 @@ def record(args):
                         )
                     }
                 )
-            settings = Settings(**_read_json(args.settings))
+            overrides = _read_json(args.settings)
+            profile = getattr(args, "profile", None) or overrides.get(
+                "profile", "lightning"
+            )
+            if overrides.pop("profile", profile) != profile:
+                raise ValueError("Conflicting detector profiles")
+            settings = Settings.preset(profile, **overrides)
+            if profile == "meteor":
+                if getattr(args, "paired_blocks", None):
+                    raise ValueError("Meteor recording requires continuous scratch")
+                args.spool = True
+                if (
+                    args.backend != "replay"
+                    and args.integration_ms * settings.min_background_frames
+                    >= 1000 * settings.background_s
+                ):
+                    raise ValueError(
+                        "Increase the quiet background to fit the minimum scans with timing margin"
+                    )
             replay = args.backend == "replay"
             stop_path = StormStop(
                 args.stop_file or output / "stop.request",
@@ -436,10 +454,12 @@ def record(args):
                 devices = stack.enter_context(ExitStack())
                 integration = round(args.integration_ms * 1000)
                 device = devices.enter_context(
-                    open_device(args.backend, serial, integration)
+                    open_device(args.backend, serial, integration, meteor=True)
+                    if args.backend == "sim" and settings.profile == "meteor"
+                    else open_device(args.backend, serial, integration)
                 )
                 factory_axis, hardware = device.wavelength_nm, device.metadata
-                axis, valid, profile = station_profile(
+                axis, valid, axis_profile = station_profile(
                     args.backend,
                     factory_axis,
                     args.profile_example,
@@ -481,6 +501,7 @@ def record(args):
             metadata.update(
                 hardware,
                 station_notes=user_meta,
+                detector_profile=settings.profile,
                 recorder_software=DISPLAY_NAME,
                 recorder_version=__version__,
                 recorder_host=socket.gethostname(),
@@ -506,7 +527,7 @@ def record(args):
                 metadata["monotonic_clock"] = hardware["mono_source"]
                 metadata["monotonic_resolution_s"] = None
             else:
-                metadata.update(profile)
+                metadata.update(axis_profile)
             metadata["excluded_pixels"] = int((~valid).sum())
             covered = getattr(args, "covered_dark", False)
             if covered and replay:
@@ -638,7 +659,8 @@ def main(argv=None):
     parser.add_argument(
         "--output", type=Path, required=True, help="A new station run directory"
     )
-    parser.add_argument("--integration-ms", type=float, default=50.0)
+    parser.add_argument("--profile", choices=["lightning", "meteor"])
+    parser.add_argument("--integration-ms", type=float)
     parser.add_argument(
         "--reuse-dark",
         type=Path,
@@ -712,6 +734,12 @@ def main(argv=None):
         help="Log SNTP server-minus-host offsets and round trips each minute",
     )
     args = parser.parse_args(argv)
+    if args.profile is None and args.settings:
+        args.profile = _read_json(args.settings).get("profile")
+    if args.integration_ms is None:
+        args.integration_ms = 100.0 if args.profile == "meteor" else 50.0
+    if args.profile == "meteor" and args.paired_blocks:
+        parser.error("Meteor mode requires continuous full scratch")
     if args.backend in {"maya", "usb650"} and not args.serial:
         parser.error("A physical instrument requires --serial")
     if (args.backend == "replay") != bool(args.replay_file):

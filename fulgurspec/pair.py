@@ -45,7 +45,15 @@ def read_pulses(run, station, correction_ns=0):
                     raise ValueError(
                         f"Pulse peak disagrees with the source frame in {path.name}"
                     )
-                first = frames[pulse["first_index"]]
+                first = frames[first_i]
+                # An integrated trigger is timed at its last contributing read.
+                # Include all contributing scans before selecting partner controls.
+                reason = first["reason"].decode("ascii")
+                if reason.startswith("met_"):
+                    span = int(reason.rsplit("_", 1)[1])
+                    if span not in (1, 2, 4, 8, 16) or span > first_i + 1:
+                        raise ValueError(f"Missing trigger history in {path.name}")
+                    first = frames[first_i + 1 - span]
                 start = int(first["utc_ns"]) - int(first["exposure_us"]) * 1000
                 end = int(frames[pulse["last_index"]]["utc_ns"])
                 if end < start:

@@ -22,6 +22,11 @@ def main():
         metavar="RUN",
         help="Read live previews and completed events",
     )
+    view.add_argument(
+        "--meteor",
+        action="store_true",
+        help="Open with meteor presets, without starting acquisition",
+    )
     args = parser.parse_args()
     if args.review:
         if not args.review.is_dir():
@@ -34,7 +39,7 @@ def main():
 
     if args.monitor and not (args.monitor / "status.json").is_file():
         parser.error("Select a run directory containing status.json")
-    show_console(monitor=args.monitor)
+    show_console(monitor=args.monitor, meteor=args.meteor)
 
 
 if __name__ == "__main__":

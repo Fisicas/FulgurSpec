@@ -8,7 +8,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from .detector import Detector, LINES_NM, Settings
+from .detector import Detector, Settings
 
 
 FRAME_DTYPE = np.dtype(
@@ -180,7 +180,13 @@ class Recorder:
         )
         h.create_dataset("wavelength_nm", data=self.detector.wavelength)
         h.create_dataset("valid_mask", data=self.detector.good)
-        h.create_dataset("line_centers_nm", data=LINES_NM)
+        h.create_dataset("line_centers_nm", data=self.detector.lines)
+        if self.detector.meteor:
+            h.attrs["line_components_nm_json"] = json.dumps(self.detector.components)
+            h.attrs["metal_templates_json"] = json.dumps(self.detector.metals)
+            h.attrs["line_scores_kind"] = (
+                "single frame, including at multiframe triggers"
+            )
 
     @property
     def background(self):
@@ -224,7 +230,7 @@ class Recorder:
                 "background_" + field, data=[getattr(x, field) for x in quiet]
             )
         _table(h, "frames", FRAME_DTYPE)
-        _table(h, "line_scores", np.float32, len(LINES_NM))
+        _table(h, "line_scores", np.float32, len(self.detector.lines))
         for label in ("raw_counts", "excess_counts"):
             _table(h, label, np.float64, len(self.detector.wavelength))
         for previous, result, row in self._history:

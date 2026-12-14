@@ -8,6 +8,8 @@ The banner shows the Maya2000Pro spectrum averaged over **18 optical trigger win
 
 ## Start recording
 
+For fireball searches, open **Launch_Meteor.cmd** and follow the [meteor field guide](docs/meteor.md). Both instrument cards use the meteor presets and retain full-frame scratch.
+
 Extract the station kit on each computer. On Windows, open **Launch_FulgurSpec.cmd**. The console starts in **Simulation**. To inspect a measured flash, select **Recorded example** on an instrument card, choose a local output folder and start the replay. The bundled Maya and USB650 examples cover the same nine seconds. You can inspect them while LightKeeper continues to use the spectrometers.
 
 For a hardware run, release the instrument in LightKeeper, select **Hardware** on its FulgurSpec card, enter the serial number and choose a local output folder. Make a short checkout recording before starting the overnight observation. [Two-station field guide](docs/field-guide.md) · [Driver setup and command-line recording](docs/station-acquisition.md)
